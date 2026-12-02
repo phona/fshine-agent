@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -21,6 +22,28 @@ import { buildCompatibilitySummary } from '../reports/compatibility-summary.ts';
 
 function clone(value) {
   return structuredClone(value);
+}
+
+async function withModelProbe(callback) {
+  let requests = 0;
+  const server = createServer((request, response) => {
+    requests += 1;
+    request.resume();
+    response.writeHead(500, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: 'test model probe refused request' } }));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  assert.ok(address !== null && typeof address === 'object');
+  try {
+    return await callback(`http://127.0.0.1:${address.port}`, () => requests);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
 }
 
 function fixtureEnvelope() {
@@ -397,6 +420,153 @@ test('compatibility CLI aliases and trial overrides adapt to Promptfoo without c
   const singleTest = buildTests([catalog.cases[0]], single)[0];
   assert.equal(singleTest.options.repeat, 1);
   assert.equal(singleTest.metadata.fshineCase.trialOffset, 2);
+});
+
+test('Sim selection excludes disabled and blocked cases before planning', async () => {
+  const { parseArgs, selectCases } = await import('../run.mjs');
+  const catalog = loadCaseCatalog();
+  const selected = selectCases(catalog, parseArgs(['--suite', 'sim']));
+  const enabled = catalog.cases.filter((entry) => entry.kind === 'sim' && entry.enabled === true);
+  assert.deepEqual(selected.map((entry) => entry.caseId), enabled.map((entry) => entry.caseId));
+  assert.equal(selected.some((entry) => entry.enabled === false || entry.blocked != null), false);
+  assert.equal(selected.reduce((sum, entry) => sum + entry.trials, 0), 45);
+});
+
+test('Sim selection applies the shared 12-sample hard cap before execution but not for --list', async () => {
+  const { loadSelection, parseArgs } = await import('../run.mjs');
+  await assert.rejects(
+    loadSelection(parseArgs(['--suite', 'sim'])),
+    /样本数 45 超过预注册硬停 12/,
+  );
+
+  const one = await loadSelection(parseArgs(['--suite', 'sim', '--case', 'SIM-FIN-05', '--trials', '1']));
+  assert.deepEqual(one.selected.map((entry) => entry.caseId), ['SIM-FIN-05']);
+  await assert.rejects(
+    loadSelection(parseArgs(['--suite', 'sim', '--case', 'SIM-05,SIM-01', '--trials', '7'])),
+    /样本数 14 超过预注册硬停 12/,
+  );
+
+  const listed = await loadSelection(parseArgs(['--suite', 'sim', '--list']));
+  assert.equal(listed.selected.length, 15);
+  assert.equal(listed.selected.reduce((sum, entry) => sum + entry.trials, 0), 45);
+  assert.deepEqual(listed.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+});
+
+test('Sim CLI rejects the default 45-sample plan before any model request', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+    const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-sim-cap-'));
+    const outDir = path.join(root, 'report');
+    try {
+      const result = await runProcess(process.execPath, [
+        '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+        '--suite', 'sim', '--out-dir', outDir,
+      ], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          LLM_API_BASE_URL: baseUrl,
+          LLM_API_KEY: 'test-only',
+          PROMPTFOO_DISABLE_TELEMETRY: '1',
+          PROMPTFOO_DISABLE_UPDATE: '1',
+        },
+      });
+      assert.equal(result.code, 2, result.stderr);
+      assert.match(result.stderr, /样本数 45 超过预注册硬停 12/);
+      assert.equal(requestCount(), 0);
+      assert.equal(existsSync(outDir), false, 'hard cap must stop before creating a run directory');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Sim CLI never executes an explicitly selected disabled case', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+    const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-sim-disabled-'));
+    const outDir = path.join(root, 'report');
+    try {
+      const result = await runProcess(process.execPath, [
+        '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+        '--suite', 'sim', '--case', 'SIM-09', '--trials', '1', '--out-dir', outDir,
+      ], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          LLM_API_BASE_URL: baseUrl,
+          LLM_API_KEY: 'test-only',
+          PROMPTFOO_DISABLE_TELEMETRY: '1',
+          PROMPTFOO_DISABLE_UPDATE: '1',
+        },
+      });
+      assert.equal(result.code, 2, result.stderr);
+      assert.match(result.stderr, /没有匹配的用例/);
+      assert.equal(requestCount(), 0);
+      assert.equal(existsSync(outDir), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Sim --list returns only runnable cases and blocked ids without model requests', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    const result = await runProcess(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+      '--suite', 'sim', '--list',
+    ], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        LLM_API_BASE_URL: baseUrl,
+        LLM_API_KEY: 'test-only',
+        PROMPTFOO_DISABLE_TELEMETRY: '1',
+        PROMPTFOO_DISABLE_UPDATE: '1',
+      },
+    });
+    assert.equal(result.code, 0, result.stderr);
+    const listed = JSON.parse(result.stdout);
+    const enabledIds = loadCaseCatalog().cases
+      .filter((entry) => entry.kind === 'sim' && entry.enabled === true)
+      .map((entry) => entry.caseId);
+    assert.deepEqual(listed.cases.map((entry) => entry.caseId), enabledIds);
+    assert.deepEqual(listed.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+    assert.equal(requestCount(), 0);
+  });
+});
+
+test('Sim CLI allows an explicit one-sample selection and records exactly one case×trial', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+    const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-sim-one-'));
+    const outDir = path.join(root, 'report');
+    try {
+      const result = await runProcess(process.execPath, [
+        '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+        '--suite', 'sim', '--case', 'SIM-FIN-05', '--trials', '1', '--out-dir', outDir,
+      ], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          LLM_API_BASE_URL: baseUrl,
+          LLM_API_KEY: 'test-only',
+          PROMPTFOO_DISABLE_TELEMETRY: '1',
+          PROMPTFOO_DISABLE_UPDATE: '1',
+        },
+      });
+      assert.equal(result.code, 2, result.stderr);
+      assert.doesNotMatch(result.stderr, /超过预注册硬停/);
+      assert.ok(requestCount() >= 1, 'an allowed one-sample plan must reach the model boundary');
+      const summary = JSON.parse(readFileSync(path.join(outDir, 'compatibility-summary.json'), 'utf8'));
+      assert.equal(summary.total, 1);
+      assert.equal(summary.rows.length, 1);
+      assert.equal(summary.rows[0].caseId, 'SIM-FIN-05');
+      assert.equal(summary.rows[0].trial, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 test('compatibility --suite <dir> remains a Promptfoo-routed entry', async () => {
