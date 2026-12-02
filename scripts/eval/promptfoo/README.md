@@ -62,7 +62,7 @@ npm run eval:user -- --suite scripts/eval/exploration/e05-adjacent --trials 1
 - `compatibility-summary.json`：逐 case×trial 摘要，不筛绿。
 - fixed 运行同时保留旧 `manifest.json`、`criteria/criteria.json`、`criteria/cases.json` 与 `summary.json` 形状，便于既有锁校验/报告工具继续读取。
 - `.runtime/promptfoo/<run>/.../envelope.json`：结果 envelope 与证据清单；显式 `--out-dir` 时位于该报告根下。
-- 同目录下 `legacy/`：现有 runner 产出的完整审计、回复、transcript、judgment/oracle 等证据；fixed/exploration 另写 `legacy/summary.json` 保留原 `failureCodes` 形状。
+- 同目录下 `runs/<case>/trial-<n>/preserved/`：现有 runner 产出的完整审计、回复、transcript、judgment/oracle 等证据；fixed/exploration 另写 `preserved/summary.json` 保留原 `failureCodes` 形状。
 
 退出码：`0` 全 PASS；`1` 有 FAIL/BLOCKED/assertion 失败；`2` infra、INCONCLUSIVE 或 lint/配置失败。
 

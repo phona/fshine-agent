@@ -18,7 +18,7 @@ npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--
 | `--case <id\|all>` | 选择用例：E01–E15（逗号分隔；`C01` 形态同义）；缺省 `all`（15 例） |
 | `--trial <n>` | 只跑第 n 次（1 起） |
 | `--trials <n>` | 每个用例的运行期轮数覆盖；缺省沿用 YAML 声明。nightly 用 `--trials 3`（15×3，全样本保留） |
-| `--out-dir <dir>` | 输出根目录；缺省 `.runtime/eval-r1` |
+| `--out-dir <dir>` | 输出根目录；缺省 `.runtime/promptfoo/<run>`，显式路径必须位于仓内 |
 | `--judge-existing <dir>` | 离线复判：只读该 run-dir 内冻结副本与证据，不跑模型、不读仓内可变文件、不触网；同输入 → 同 judgment |
 | `--judge-selftest` | 判定器自测：三类反例证据包 + 区分矩阵（不跑模型），写 `<out-dir>/judge-selftest/` |
 | `--with-llm-judge` | 接受但本轮不消费 `LLM_JUDGE_MODEL`（判据无 judge 面，接口冻结项 d；assisted 留空缺说明） |
@@ -30,16 +30,20 @@ npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--
 默认输出与逐样本目录：
 
 ```
-.runtime/eval-r1/
-  manifest.json                 # runId/git/node/model/judge/criteriaSha256/casesSha256/isolation
+.runtime/promptfoo/<run>/
+  manifest.json                 # runId/criteriaSha256/casesSha256
   criteria/criteria.json       # 冻结判据副本（判官自包含复判来源）
-  criteria/cases.json          # 冻结用例副本（12 例输入语料 + 期望事实）
-  runs/E01/trial-1/            # 每 case×trial 独立目录（审计 B【4】schema；本入口以 <out>/<case>/trial-<n> 直落）
-  summary.json                  # 12×3 矩阵、逐维分布、失败码直方图
-  report.md                     # 全样本报告（不筛绿、失败原样）
+  criteria/cases.json          # 冻结用例副本（15 例输入语料 + 期望事实）
+  runs/E01/trial-1/            # 每 case×trial 独立 sidecar
+    envelope.json              # 结果 envelope 与证据清单
+    preserved/
+      summary.json             # 原 failureCodes 形状
+      runs/E01/trial-1/        # 原 runner 的审计、回复、transcript、judgment 等证据
+  compatibility-summary.json   # 全量 rows（含每行真实 evidenceDir）
+  summary.json                 # 15×3 兼容矩阵（含每行真实 evidenceDir）
 ```
 
-## 每 trial 证据 schema（runs/<case>/trial-<n>/）
+## 每 trial 证据 schema（runs/<case>/trial-<n>/preserved/runs/<case>/trial-<n>/）
 
 | 文件 | 内容 |
 | --- | --- |
@@ -82,7 +86,7 @@ npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--
 
 - `eval-real.yml`（per-push，advisory 非阻断）：`npm run eval:user -- --trials 3`；
 - `eval-nightly.yml`（schedule）：`npm run eval:user -- --trials 3`；
-- PR 评论正文由 `scripts/eval/user-eval-comment.ts` 从 `summary.json` 全量生成：逐用例表（用例 × 每次 trial 的 verdict + failureCodes）不截断，日志尾部固定 60 行仅作附录（并标注「完整结果以上表为准」），失败/未决样本逐条列出 `runs/<case>/trial-N` 证据路径；本地验证：`node --import tsx scripts/eval/user-eval-comment.verify.ts`；
+- PR 评论正文由 `scripts/eval/user-eval-comment.ts` 从 `compatibility-summary.json` 全量生成：逐用例表（用例 × 每次 trial 的 verdict + failureCodes）不截断，日志尾部固定 60 行仅作附录（并标注「完整结果以上表为准」），失败/未决样本逐条列出真实 `evidenceDir`；旧 summary 缺路径时按迁移后的 `preserved/` 布局回退，仍不存在则明确标记缺失、不发布断链；本地验证：`node --import tsx scripts/eval/user-eval-comment.verify.ts`；
 - 真实模型密钥走 `LLM_API_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`（本地 `.env`，CI secrets）；不消费 `LLM_JUDGE_MODEL`。
 
 ## E13/E14（2026-11-18 增，I 组执行面扩散两族的用户级化）

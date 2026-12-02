@@ -45,7 +45,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(JSON.parse(stableStringify(value)), null, 2) + '\n';
 }
 
-/** Load the legacy suite data surface while keeping execution inside Promptfoo. */
+/** Load the compatibility suite data surface while keeping execution inside Promptfoo. */
 export async function loadExplorationContext(suiteDir: string): Promise<ExplorationContext> {
   const suite = await loadSuite(suiteDir);
   const criteriaText = canonicalJson((suite.criteriaDocument ?? buildCriteriaDocument)());

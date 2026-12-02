@@ -57,7 +57,7 @@ function oracleVerdictOf(result: SimTrialResult): ResultEnvelope['oracleVerdict'
 }
 
 function effectiveSampleOf(terminal: SimTerminal | null): boolean {
-  // Frozen legacy denominator: effectiveSamples = n - protocol_error.
+  // Frozen pre-registration denominator: effectiveSamples = n - protocol_error.
   return terminal !== 'protocol_error';
 }
 

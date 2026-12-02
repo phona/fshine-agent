@@ -33,7 +33,7 @@ export interface AskRuntimeSystemInput {
   readonly sessionId: string;
   readonly principalId?: string;
   readonly env: NodeJS.ProcessEnv;
-  /** SimCase fixture binding; unknown ids fail closed. Legacy callers may omit it. */
+  /** SimCase fixture binding; unknown ids fail closed. Compatibility callers may omit it. */
   readonly fixtureId?: string;
   /** 透传给装配的 argv（只读其中的 --config=）。 */
   readonly argv?: readonly string[];

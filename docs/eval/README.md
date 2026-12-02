@@ -33,11 +33,11 @@
 - 长会话 Wave1：五轨各 3 会话 = 2×40k 探索 + 1×128k 可行性，合计 15（`docs/history/long-session-prereg.md:336-345`）；runner 运行前记录预注册文档 sha256（`scripts/eval/long-session/wave1-runner.ts:191-194`）。
 - infra 门先于运行：缺 key / 模型不符 / 锁不一致 → `blocking=true`、`exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:108-119`）；N 变更须正式修订，旧读数不得改写。
 ## 四、读数模板与通过率门
-- Promptfoo 产物：`promptfoo-results.json` 保留原始全样本；`compatibility-summary.json` 的 `rows` 逐 case×trial 保留 PASS/FAIL/INCONCLUSIVE/BLOCKED；同一结果目录内保留原 runner 的 `legacy/` 审计、回复与判定证据。评论生成器只把 rows 搬成既有 matrix，不重新判语义、不筛绿（`scripts/eval/user-eval-comment.ts`）。
+- Promptfoo 产物：`promptfoo-results.json` 保留原始全样本；`compatibility-summary.json` 的 `rows` 逐 case×trial 保留 PASS/FAIL/INCONCLUSIVE/BLOCKED；同一结果目录内保留原 runner 的 `preserved/` 审计、回复与判定证据。评论生成器只把 rows 搬成既有 matrix，不重新判语义、不筛绿（`scripts/eval/user-eval-comment.ts`）。
 - 退出码即三态：INCONCLUSIVE 或 infra 失败 → 2，任何 FAIL/BLOCKED/assertion 失败 → 1，全 PASS → 0（`scripts/eval/promptfoo/run.mjs`）。
 - 批次读数：逐场景 `k/N + Wilson 95% CI`（`scripts/eval/exploration/stats.ts:69`）；两臂比较用 `newcombe95` 差异区间 + 预注册等效界 δ（`:126`、`:162`），不得用小样本数学上无法通过的门（`docs/history/long-session-prereg.md:83-87`）。
 - 报告纪律：只呈现读数 + 失败分布 + 逐条归因 + 限制；INCONCLUSIVE 不计入 k，无 history 对照不产 IMPROVED/REGRESSED（`docs/history/r4-stability-prereg.md:55-57`）。
-- 通过率门 `scripts/eval/eval-gate.mjs`：① 完整性（独立预期 E01–E15 × 计划轮数；缺例/多例/缺/重 trial 一律 exit 2）② 原判据硬失败码 `FAIL_PHANTOM_SUCCESS` 不得被通过率抵消（读取保留的 legacy summary，不复制失败码表）③ 每例通过率 ≥ `minRate`。INCONCLUSIVE/error/坏形状 exit 2，FAIL/BLOCKED/assertion 失败 exit 1。eval-real 与 nightly 均执行此门，不再有「单轮跳过门」的旁路；反向用例见 `scripts/eval/eval-gate.test.ts`。
+- 通过率门 `scripts/eval/eval-gate.mjs`：① 完整性（独立预期 E01–E15 × 计划轮数；缺例/多例/缺/重 trial 一律 exit 2）② 原判据硬失败码 `FAIL_PHANTOM_SUCCESS` 不得被通过率抵消（读取保留的 preserved summary，不复制失败码表）③ 每例通过率 ≥ `minRate`。INCONCLUSIVE/error/坏形状 exit 2，FAIL/BLOCKED/assertion 失败 exit 1。eval-real 与 nightly 均执行此门，不再有「单轮跳过门」的旁路；反向用例见 `scripts/eval/eval-gate.test.ts`。
 - 性能读数不设门：`perf:suite`/`perf:report` 已不在 `package.json`（`:7-21`），耗时/资源只作观察项。
 ## 五、长会话轨 LS1–LS6
 - 共同口径：以**会话**为分析单位；可用于结论须 ≥3 次有效压缩 + 窗口装配一致 + 无硬停 + 证据完整（`docs/history/long-session-prereg.md:243-245`）；每轨 Wave1 3 会话（`:342-345`）。
@@ -46,7 +46,7 @@
 - **读数适用边界**：R5 长稳全部取自 **W=8192**，不得外推生产 128k（`docs/history/long-session-prereg.md:279`）。
 - 运行入口 `scripts/eval/long-session/wave1-runner.ts --track=LS4` / `--all`；缺省并发 1——step 账号模型级并发上限 5，多开会话会产生假红（`:27-36`）。
 ## 六、全样本不筛绿
-报告与摘要保留每 trial、不剔失败：Promptfoo 原始结果与 compatibility rows 保留全部 case×trial，原 runner 的 `report.md` 与 `legacy/` 证据一并保留；开跑即跑满 N，崩溃/中断则本批作废登记，**不补跑、不重采样**（`docs/history/r4-stability-prereg.md:123-126`）。长会话同口径：产品故障样本保留判负（`docs/history/long-session-prereg.md:90-102`）；硬失败码命中即整批失败，不因其它样本通过转绿（`scripts/eval/eval-gate.mjs`）。
+报告与摘要保留每 trial、不剔失败：Promptfoo 原始结果与 compatibility rows 保留全部 case×trial，`summary.json` 与 `preserved/` 证据一并保留；开跑即跑满 N，崩溃/中断则本批作废登记，**不补跑、不重采样**（`docs/history/r4-stability-prereg.md:123-126`）。长会话同口径：产品故障样本保留判负（`docs/history/long-session-prereg.md:90-102`）；硬失败码命中即整批失败，不因其它样本通过转绿（`scripts/eval/eval-gate.mjs`）。
 ## 七、读数保留与可复现
 
 原始 `judgment.json`、离线复判结果、重跑结果各自留存，重判不得覆盖原判；报告必须标 N、模型版本（含 thinking level）、代码点（commit）、技能 revision——缺任一项只能当参考，不能当基线（`docs/history/decision-log-part02-2026-11.md:78`）。

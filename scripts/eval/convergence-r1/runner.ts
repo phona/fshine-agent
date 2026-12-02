@@ -1,5 +1,5 @@
 /**
- * Legacy convergence entrypoint.
+ * Compatibility convergence entrypoint.
  *
  * Execution is delegated to the YAML-backed Promptfoo provider. The only
  * retained local behavior is the offline archived-evidence rejudge utility,

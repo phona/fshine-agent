@@ -71,7 +71,7 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(pkg.scripts['eval:sim']).toContain('--suite sim');
   });
 
-  it('legacy convergence and Sim entrypoints only delegate execution to Promptfoo', () => {
+  it('compatibility convergence and Sim entrypoints only delegate execution to Promptfoo', () => {
     const convergence = read('scripts/eval/convergence-r1/runner.ts');
     const sim = read('scripts/eval/sim/run-real.ts');
     expect(convergence).toContain("path.join(PROMPTFOO_ROOT, 'run.mjs')");
