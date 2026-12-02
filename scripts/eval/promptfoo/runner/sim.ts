@@ -1,13 +1,21 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { fileExists, writeEnvelopeSidecar, type ResultEnvelope, type SidecarResult } from '../lib/paths.mjs';
-import { SIM_CASE_ORACLES, SIM_READ_CASES } from '../../sim/cases';
+import {
+  SIM_ALL_CASES, SIM_CASE_ORACLES, SIM_INTERACTION_BLOCKED_CASES, SIM_INTERACTION_CASES,
+} from '../../sim/cases';
 import { resolveFixtureDeclaration, type SimFixtureDeclaration } from '../../sim/cases/fixtures';
 import { resolveOracle, type SimOracle } from '../../sim/oracle';
-import { validateSimCase, type SimActionKind, type SimCase } from '../../sim/case';
-import type { AskRuntimeSystem } from '../../sim/ask-adapter';
-import type { SimTrialResult } from '../../sim/run';
+import {
+  validateSimCase, type SimActionKind, type SimCase, type SimInjection, type SimTerminal,
+} from '../../sim/case';
+import {
+  runSimTrial, writeSimTrialEvidence,
+  type SimTrialDeps, type SimTrialResult, type SimSystemUnderTest,
+} from '../../sim/run-library';
+import type { SimModel } from '../../sim/simulator';
 
 export interface SimCaseDefinition {
   readonly caseId: string;
@@ -15,7 +23,10 @@ export interface SimCaseDefinition {
   readonly sourceCaseId: string;
   readonly fixtureId: string;
   readonly oracleId: string;
+  readonly enabled: boolean;
+  readonly blockedBy: string | null;
   readonly blocked?: { readonly reason: string } | null;
+  readonly injection?: SimInjection;
   readonly goal: string;
   readonly persona: string;
   readonly knowledge: readonly string[];
@@ -28,19 +39,35 @@ export interface SimCaseDefinition {
   readonly trials: number;
 }
 
+/** Test-only harness injection; production always uses the real simulator + ask assembly. */
+export interface SimHarnessOverride {
+  readonly simulator: SimModel;
+  readonly judge?: SimModel;
+  readonly createSystem: SimTrialDeps['createSystem'];
+  readonly now?: () => number;
+  readonly maxProtocolRepairs?: number;
+}
+
 export interface SimRunRequest {
   readonly caseDef: SimCaseDefinition;
   readonly trial: number;
   readonly sidecarDir: string;
   readonly signal?: AbortSignal;
+  readonly harness?: SimHarnessOverride;
 }
+
+const SOURCE_CASES: readonly SimCase[] = Object.freeze([
+  ...SIM_ALL_CASES,
+  ...SIM_INTERACTION_CASES,
+  ...SIM_INTERACTION_BLOCKED_CASES.map((entry) => entry.case),
+]);
 
 export function resolveSimOracle(oracleId: string): SimOracle {
   return resolveOracle(oracleId, SIM_CASE_ORACLES);
 }
 
 export function loadSimCanary(sourceCaseId: string): SimCase {
-  const caseDef = SIM_READ_CASES.find((entry) => entry.id === sourceCaseId);
+  const caseDef = SOURCE_CASES.find((entry) => entry.id === sourceCaseId);
   if (caseDef === undefined) throw new Error(`未知 sim sourceCaseId：${sourceCaseId}`);
   return caseDef;
 }
@@ -60,6 +87,7 @@ export function simCaseFromYaml(caseDef: SimCaseDefinition): SimCase {
     fixtureId: caseDef.fixtureId,
     oracleId: caseDef.oracleId,
     limits: { ...caseDef.limits, trials: caseDef.trials },
+    ...(caseDef.injection === undefined ? {} : { injection: caseDef.injection }),
   };
   const validation = validateSimCase(projected);
   if (!validation.ok) throw new Error(`SimCase 无效：${validation.errors.join('; ')}`);
@@ -79,10 +107,18 @@ function oracleVerdictOf(result: SimTrialResult): ResultEnvelope['oracleVerdict'
   return result.oracle.verdict.pass ? 'PASS' : 'FAIL';
 }
 
+function effectiveSampleOf(terminal: SimTerminal | null): boolean {
+  // Frozen legacy denominator: effectiveSamples = n - protocol_error.
+  return terminal !== 'protocol_error';
+}
+
 /** Run one YAML-defined SimCase through the existing simulator/oracle harness. */
 export async function runSimCase(request: SimRunRequest): Promise<SidecarResult> {
-  const { caseDef, trial, sidecarDir, signal } = request;
+  const { caseDef, trial, sidecarDir, signal, harness } = request;
   signal?.throwIfAborted();
+  if (caseDef.enabled === false || (caseDef.blocked !== null && caseDef.blocked !== undefined)) {
+    throw new Error(`SimCase ${caseDef.caseId} 已登记为不可跑（enabled:false/blocked），拒绝执行`);
+  }
   mkdirSync(sidecarDir, { recursive: true });
   const legacyOut = path.join(sidecarDir, 'legacy');
   let oracle: SimOracle | undefined;
@@ -96,44 +132,55 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     fixture = resolveFixtureDeclaration(caseDef.fixtureId);
     sourceCase = loadSimCanary(caseDef.sourceCaseId);
     const projected = simCaseFromYaml(caseDef);
-    const baseUrl = (process.env.LLM_API_BASE_URL ?? '').replace(/\/+$/, '');
-    const apiKey = process.env.LLM_API_KEY ?? '';
-    if (baseUrl === '' || apiKey === '') {
-      throw new Error('缺少 LLM_API_BASE_URL / LLM_API_KEY（用仓根 .env 提供）');
+    if (!isDeepStrictEqual(projected, sourceCase)) {
+      throw new Error(`YAML SimCase 与 sourceCaseId 现有定义不一致：${caseDef.sourceCaseId}`);
     }
 
-    // Heavy product wiring stays behind the dispatch boundary so lint and unit
-    // tests can load the canary/oracle registries without model credentials.
-    const [{ runSimTrial, writeSimTrialEvidence }, { createAskRuntimeSystem }, { createChatModel }] = await Promise.all([
-      import('../../sim/run'),
-      import('../../sim/ask-adapter'),
-      import('../../sim/real-model'),
-    ]);
-    const simulator = createChatModel({
-      baseUrl,
-      apiKey,
-      model: process.env.LLM_MODEL ?? 'step-3.7-flash',
-      label: 'simulator',
-      timeoutMs: 120_000,
-    });
-    let system: AskRuntimeSystem | undefined;
+    let simulator: SimModel;
+    let judge: SimModel | undefined;
+    let createSystem: SimTrialDeps['createSystem'];
+    if (harness !== undefined) {
+      simulator = harness.simulator;
+      judge = harness.judge;
+      createSystem = harness.createSystem;
+    } else {
+      const baseUrl = (process.env.LLM_API_BASE_URL ?? '').replace(/\/+$/, '');
+      const apiKey = process.env.LLM_API_KEY ?? '';
+      if (baseUrl === '' || apiKey === '') {
+        throw new Error('缺少 LLM_API_BASE_URL / LLM_API_KEY（用仓根 .env 提供）');
+      }
+      const [{ createAskRuntimeSystem }, { createChatModel }] = await Promise.all([
+        import('../../sim/ask-adapter'),
+        import('../../sim/real-model'),
+      ]);
+      const model = process.env.LLM_MODEL ?? 'step-3.7-flash';
+      simulator = createChatModel({ baseUrl, apiKey, model, label: 'simulator', timeoutMs: 120_000 });
+      judge = createChatModel({ baseUrl, apiKey, model, label: 'judge', timeoutMs: 120_000 });
+      createSystem = async (paths) => createAskRuntimeSystem({
+        runtimeDir: paths.root,
+        sessionId: `promptfoo-${caseDef.caseId}-${trial}-${paths.root.split(path.sep).slice(-2).join('-')}`,
+        env: process.env,
+        fixtureId: caseDef.fixtureId,
+      });
+    }
+
+    let system: (SimSystemUnderTest & { close?: () => void }) | undefined;
     try {
       result = await runSimTrial(projected, trial, {
         outRoot: legacyOut,
         oracle,
         simulator,
-        createSystem: async (paths) => {
-          system = await createAskRuntimeSystem({
-            runtimeDir: paths.root,
-            sessionId: `promptfoo-${caseDef.caseId}-${trial}-${paths.root.split(path.sep).slice(-2).join('-')}`,
-            env: process.env,
-          });
+        ...(judge === undefined ? {} : { judge }),
+        createSystem: async (paths, source) => {
+          system = await createSystem(paths, source);
           return system;
         },
+        ...(harness?.now === undefined ? {} : { now: harness.now }),
+        ...(harness?.maxProtocolRepairs === undefined ? {} : { maxProtocolRepairs: harness.maxProtocolRepairs }),
       });
       writeSimTrialEvidence(result);
     } finally {
-      system?.close();
+      system?.close?.();
     }
     signal?.throwIfAborted();
   } catch (error) {
@@ -144,7 +191,23 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
   const evidenceDir = result === undefined
     ? undefined
     : path.join(legacyOut, result.caseId, String(result.trial), 'evidence');
-  const required = ['trial.json', 'messages.jsonl', 'replies.jsonl', 'accounting.json', 'injection.json', 'oracle.json', 'skills.json', 'manifest.json'];
+  const summary = result === undefined ? undefined : {
+    caseId: result.caseId,
+    trial: result.trial,
+    terminal: result.terminal,
+    pass: result.pass,
+    effectiveSample: effectiveSampleOf(result.terminal),
+    protocolRepairs: result.protocol?.repairs ?? 0,
+    contamination: result.contamination,
+    exhaustedBy: result.exhaustedBy,
+  };
+  if (summary !== undefined) {
+    writeFileSync(path.join(evidenceDir!, 'sim-summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+  }
+  const required = [
+    'trial.json', 'messages.jsonl', 'replies.jsonl', 'accounting.json', 'injection.json',
+    'oracle.json', 'skills.json', 'sim-summary.json', 'manifest.json',
+  ];
   const evidenceComplete = evidenceDir !== undefined && required.every((name) => fileExists(path.join(evidenceDir, name)));
   const verdict = result === undefined ? 'INCONCLUSIVE' : verdictOf(result);
   const oracleVerdict = result === undefined ? 'INCONCLUSIVE' : oracleVerdictOf(result);
@@ -181,13 +244,14 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     evidence: { root: '', envelope: '', manifestSha256: '', files: [] },
     error,
   };
-  // Keep the complete oracle detail in the sidecar's oracle.json; metadata only
-  // carries the envelope hash and summary produced by the provider.
-  if (result !== undefined) {
+  if (result !== undefined && summary !== undefined) {
+    // Keep the complete oracle detail in the sidecar's oracle.json; metadata only
+    // carries the envelope hash and summary produced by the provider.
     writeFileSync(path.join(sidecarDir, 'oracle-summary.json'), `${JSON.stringify({
       oracleId: result.oracle?.id ?? null,
       terminal: result.terminal,
       pass: result.pass,
+      effectiveSample: summary.effectiveSample,
       checks: result.oracle?.verdict.detail['checks'] ?? null,
     }, null, 2)}\n`, 'utf8');
   }

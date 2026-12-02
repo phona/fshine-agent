@@ -48,6 +48,22 @@
         }
       }
     },
+    "blockedBy": {
+      "anyOf": [
+        { "$ref": "#/$defs/nonEmptyString" },
+        { "type": "null" }
+      ]
+    },
+    "injection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "at", "kind"],
+      "properties": {
+        "anchor": { "enum": ["systemTurn", "toolCall", "event"] },
+        "at": { "type": "integer", "minimum": 1 },
+        "kind": { "$ref": "#/$defs/nonEmptyString" }
+      }
+    },
     "fixedCase": {
       "type": "object",
       "additionalProperties": false,
@@ -106,6 +122,8 @@
         "oracleId",
         "trials",
         "blocked",
+        "enabled",
+        "blockedBy",
         "goal",
         "persona",
         "knowledge",
@@ -142,6 +160,15 @@
         },
         "blocked": {
           "$ref": "#/$defs/blocked"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "blockedBy": {
+          "$ref": "#/$defs/blockedBy"
+        },
+        "injection": {
+          "$ref": "#/$defs/injection"
         },
         "goal": {
           "$ref": "#/$defs/nonEmptyString"

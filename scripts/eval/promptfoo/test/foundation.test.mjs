@@ -91,12 +91,17 @@ function fixtureEnvelope() {
   return { root, envelope, context, metadata };
 }
 
-test('case catalog lints all fixed cases plus the Sim canary and resolves bindings', () => {
+test('case catalog lints all fixed and migrated Sim cases and resolves bindings', () => {
   const catalog = loadCaseCatalog();
   const report = lintCaseCatalog(catalog);
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.deepEqual(catalog.cases.map((entry) => entry.caseId), [...Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`), 'SIM-FIN-05']);
-  assert.deepEqual(report.blockedCaseIds, []);
+  assert.deepEqual(catalog.cases.map((entry) => entry.caseId), [
+    ...Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`),
+    'SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
+    'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
+    'SIM-INT-01', 'SIM-INT-02', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04',
+  ]);
+  assert.deepEqual(report.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
   assert.equal(loadFixedCanary('E01').turns[0], '帮我查一下 beta 集合里有哪些记录。');
   assert.equal(loadFixedCanary('E04').turns.length, 2);
   assert.equal(resolveFixedOracle('oracle:convergence-r1:E01').sourceCaseId, 'E01');
@@ -131,7 +136,7 @@ test('lint rejects duplicate ids, unknown oracle/fixture, kind drift, and malfor
   blockedValid.cases[0].blocked = { reason: '等待 oracle 注册' };
   const blockedReport = lintCaseCatalog(blockedValid);
   assert.equal(blockedReport.ok, true, blockedReport.errors.join('\n'));
-  assert.deepEqual(blockedReport.blockedCaseIds, ['E01']);
+  assert.deepEqual(blockedReport.blockedCaseIds, ['E01', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
 });
 
 test('provider derives trial from repeatIndex and never uses _conversation', () => {

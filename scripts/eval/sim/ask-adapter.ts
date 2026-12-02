@@ -14,10 +14,14 @@
  *   · 本适配器需要 `LLM_API_KEY`（`assembleAskRuntime` 缺省 fail-closed 拒绝），
  *     单元测试一律用确定性假件，不在这里烧真实样本。
  */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { assembleAskRuntime } from '../../ask-runtime';
 import type { DriverMessage } from '../../../packages/agent/src/driver-contract';
-import type { SimSystemCall, SimSystemTurn, SimSystemUnderTest } from './run';
+import type { SimSystemCall, SimSystemTurn, SimSystemUnderTest } from './run-library';
+import { resolveFixtureDeclaration, type SimFixtureDeclaration } from './cases/fixtures';
 import {
   discoverSkillCatalog, skillReadsFromTranscript, unavailableSkillDiscovery,
   type SimSkillDiscovery, type SimSkillRead,
@@ -29,6 +33,8 @@ export interface AskRuntimeSystemInput {
   readonly sessionId: string;
   readonly principalId?: string;
   readonly env: NodeJS.ProcessEnv;
+  /** SimCase fixture binding; unknown ids fail closed. Legacy callers may omit it. */
+  readonly fixtureId?: string;
   /** 透传给装配的 argv（只读其中的 --config=）。 */
   readonly argv?: readonly string[];
   /**
@@ -42,6 +48,34 @@ export interface AskRuntimeSystem extends SimSystemUnderTest {
   close(): void;
   /** 系统侧用量是否可观测（false = 转录里没有可用 usage，报告标注不可得）。 */
   usageObservable(): boolean;
+}
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/**
+ * 把 SimCase 的 fixtureId 物化成该 trial 独有的装配配置：contextProfile.root 真正指向
+ * 声明中的夹具根，而不是只在 envelope 里记一个 id。未知 id 由 resolveFixtureDeclaration
+ * fail-closed；本函数不读模型凭据、不启动装配，供确定性测试直接核对选择结果。
+ */
+export function materializeSimFixtureConfig(runtimeDir: string, fixtureId: string): {
+  readonly fixture: SimFixtureDeclaration;
+  readonly configPath: string;
+} {
+  const fixture = resolveFixtureDeclaration(fixtureId);
+  const source = path.join(REPO_ROOT, 'config', 'agent.fixture.yaml');
+  const config = parseYaml(readFileSync(source, 'utf8')) as {
+    readonly contextProfiles?: Record<string, Record<string, unknown>>;
+  };
+  const profiles = config.contextProfiles;
+  if (profiles === undefined || Object.keys(profiles).length !== 1) {
+    throw new Error('Sim fixture 装配要求默认配置恰好一个 contextProfile');
+  }
+  const fixtureRoot = path.resolve(REPO_ROOT, fixture.fixtureRoot);
+  for (const profile of Object.values(profiles)) profile['root'] = fixtureRoot;
+  mkdirSync(runtimeDir, { recursive: true });
+  const configPath = path.join(runtimeDir, 'agent-fixture.yaml');
+  writeFileSync(configPath, stringifyYaml(config), 'utf8');
+  return { fixture, configPath };
 }
 
 interface AssistantUsage {
@@ -77,9 +111,19 @@ function assistantUsages(messages: readonly DriverMessage[]): AssistantUsage[] {
 
 /** 用生产同源装配起一个被测系统会话（每 trial 一个实例，目录互不共享）。 */
 export async function createAskRuntimeSystem(input: AskRuntimeSystemInput): Promise<AskRuntimeSystem> {
+  const explicitConfig = (input.argv ?? []).find((arg) => arg.startsWith('--config='));
+  if (input.fixtureId !== undefined && explicitConfig !== undefined) {
+    throw new Error('fixtureId 与显式 --config 不得同时提供（避免夹具选择歧义）');
+  }
+  const selected = input.fixtureId === undefined
+    ? undefined
+    : materializeSimFixtureConfig(input.runtimeDir, input.fixtureId);
+  const argv = selected === undefined
+    ? input.argv ?? []
+    : [...(input.argv ?? []), `--config=${selected.configPath}`];
   const runtime = await assembleAskRuntime({
     purpose: 'sim-eval',
-    argv: input.argv ?? [],
+    argv,
     env: input.env,
     runtimeDir: input.runtimeDir,
     sessionId: input.sessionId,
