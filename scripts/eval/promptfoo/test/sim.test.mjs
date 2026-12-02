@@ -352,6 +352,19 @@ test('runtime error after a passing trial is INCONCLUSIVE, never PASS', async ()
   }
 });
 
+test('a trial-level runtime error is INCONCLUSIVE even when evidence files exist', async () => {
+  const run = await runNew({ ...catalogCase('SIM-01'), goal: '核对 alpha 合计 2000' });
+  try {
+    assert.equal(run.response.envelope.guards.evidenceComplete, true);
+    assert.equal(run.response.envelope.verdict, 'INCONCLUSIVE');
+    assert.equal(run.response.envelope.oracleVerdict, 'INCONCLUSIVE');
+    assert.equal(run.response.envelope.error?.code, 'SIM_RUN_INCONCLUSIVE');
+    assert.match(run.response.envelope.error?.message ?? '', /用例卫生失败/);
+  } finally {
+    rmSync(run.root, { recursive: true, force: true });
+  }
+});
+
 test('active Sim system calls receive the trial abort signal', async () => {
   const root = runtimeRoot('abort');
   const controller = new AbortController();

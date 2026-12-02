@@ -32,6 +32,8 @@ describe('fixed YAML migration', () => {
     expect(readFileSync(path.join(REPO_ROOT, 'packages/agent/src/execution-runtime.ts'), 'utf8')).toBe(baseline);
     const adapter = readFileSync(path.join(REPO_ROOT, 'scripts/eval/sim/ask-adapter.ts'), 'utf8');
     expect(adapter).not.toMatch(/session\.send\([^)]*,\s*ctx\.signal/);
+    const trial = readFileSync(path.join(REPO_ROOT, 'scripts/eval/convergence-r1/run-trial.ts'), 'utf8');
+    expect(trial).not.toMatch(/session\.send\([^)]*,\s*signal/);
   });
 
   it('loads all E01–E15 from YAML without changing frozen case data', () => {

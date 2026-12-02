@@ -1,10 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ALL_CASES } from './cases';
 import { sha256Hex } from './hash';
 import { judgeExisting } from './runner';
-import { REPO_ROOT } from '../promptfoo/lib/paths.mjs';
+import { PROMPTFOO_ROOT, REPO_ROOT } from '../promptfoo/lib/paths.mjs';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -41,5 +42,21 @@ describe('judge-existing frozen archive integrity', () => {
     const { root } = archive();
     writeFileSync(path.join(root, 'criteria', name), '[]\n');
     expect(judgeExisting(root)).toBe(2);
+  });
+
+  it('a manifest without both sha256 fields exits 2', () => {
+    const { root, manifest } = archive();
+    writeFileSync(manifest, '{}\n');
+    expect(judgeExisting(root)).toBe(2);
+  });
+
+  it('--judge-existing CLI exits 2 when the manifest is missing', () => {
+    const { root } = archive();
+    rmSync(path.join(root, 'manifest.json'));
+    const result = spawnSync(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'), '--judge-existing', root,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toMatch(/缺少 .*manifest\.json/);
   });
 });
