@@ -52,6 +52,15 @@ export function lintCaseCatalog(catalog) {
           blockedCaseIds.push(caseDef.caseId);
         }
       }
+      if (caseDef.kind === 'sim') {
+        if (caseDef.enabled === false) {
+          if (caseDef.blocked === null || caseDef.blocked === undefined) errors.push(`${label}: enabled:false 必须同时登记 blocked.reason`);
+          if (typeof caseDef.blockedBy !== 'string' || caseDef.blockedBy.trim() === '') errors.push(`${label}: enabled:false 必须给出非空 blockedBy`);
+        } else if (caseDef.enabled === true) {
+          if (caseDef.blocked !== null) errors.push(`${label}: enabled:true 不得同时标记 blocked`);
+          if (caseDef.blockedBy !== null) errors.push(`${label}: enabled:true 的 blockedBy 必须为 null`);
+        }
+      }
 
       try {
         resolveFixtureDeclaration(caseDef.fixtureId);
