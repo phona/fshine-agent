@@ -12,7 +12,7 @@
  * 反向绊线：删掉任一行用例、丢任一 failureCode、把证据目录省略或恢复日志尾部截断，
  * 对应用例会红。
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -223,6 +223,14 @@ describe('Promptfoo compatibility-summary 读取', () => {
     expect(comment).toContain('`FAIL_WRONG_OBJECT`');
   });
 
+  it('old Sim summaries fall back to the preserved Sim evidence layout', () => {
+    const summary: EvalSummary = {
+      matrix: { 'SIM-FIN-01': { 'trial-1': { verdict: 'INCONCLUSIVE', failureCodes: [] } } },
+    };
+    const comment = buildEvalComment({ summary, meta: { ...META, evidenceRoot: 'artifact' } });
+    expect(comment).toContain('`artifact/runs/SIM-FIN-01/trial-1/preserved/SIM-FIN-01/1/evidence/`');
+  });
+
   it('拒绝坏形状、重复 trial 和 total 不一致，不静默丢样本', () => {
     expect(() => normalizeCompatibilitySummary({ rows: [], total: 1 })).toThrow();
     expect(() => normalizeCompatibilitySummary({ rows: [
@@ -251,11 +259,47 @@ describe('CLI 与 workflow 接线', () => {
       { caseId: 'E01', trial: 1, verdict: 'PASS', success: true, error: null },
       { caseId: 'E01', trial: 2, verdict: 'FAIL', success: false, error: null },
     ] }));
+    mkdirSync(path.join(dir, 'runs', 'E01', 'trial-2', 'preserved', 'runs', 'E01', 'trial-2'), { recursive: true });
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/eval/user-eval-comment.ts', '--summary', summaryPath, '--expect-trials', '3', '--out', out], { cwd: REPO_ROOT, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const body = readFileSync(out, 'utf8');
     expect(body).toContain('| E01 | PASS | FAIL | —（缺失） |');
     expect(body).toContain('E01/trial-2/');
+  });
+
+  it('CLI resolves an old Sim summary to the real preserved evidence directory', () => {
+    const dir = tempDir();
+    const evidenceDir = path.join(dir, 'runs', 'SIM-FIN-01', 'trial-1', 'preserved', 'SIM-FIN-01', '1', 'evidence');
+    mkdirSync(evidenceDir, { recursive: true });
+    const summaryPath = path.join(dir, 'summary.json');
+    const out = path.join(dir, 'comment.md');
+    writeFileSync(summaryPath, JSON.stringify({
+      matrix: { 'SIM-FIN-01': { 'trial-1': { verdict: 'INCONCLUSIVE', failureCodes: [] } } },
+    }));
+    const result = spawnSync(process.execPath, [
+      '--import', 'tsx', 'scripts/eval/user-eval-comment.ts', '--summary', summaryPath,
+      '--evidence-root', 'artifact', '--out', out,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(out, 'utf8')).toContain('`artifact/runs/SIM-FIN-01/trial-1/preserved/SIM-FIN-01/1/evidence/`');
+  });
+
+  it('CLI marks a missing evidence directory instead of publishing a broken link', () => {
+    const dir = tempDir();
+    const summaryPath = path.join(dir, 'compatibility-summary.json');
+    const out = path.join(dir, 'comment.md');
+    writeFileSync(summaryPath, JSON.stringify({ total: 1, rows: [{
+      caseId: 'E01', trial: 2, verdict: 'INCONCLUSIVE', success: false, error: 'provider crashed',
+      evidenceDir: 'runs/E01/trial-2/missing',
+    }] }));
+    const result = spawnSync(process.execPath, [
+      '--import', 'tsx', 'scripts/eval/user-eval-comment.ts', '--summary', summaryPath,
+      '--evidence-root', 'artifact', '--out', out,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    const body = readFileSync(out, 'utf8');
+    expect(body).toContain('证据目录缺失（未生成链接）');
+    expect(body).not.toContain('`artifact/runs/E01/trial-2/missing/`');
   });
 
   it('summary.json 缺失时退出 1 并写「无法生成逐用例表」，不伪造表格', () => {

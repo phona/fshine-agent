@@ -5,7 +5,8 @@
  * E01–E05 完全不可见，审查者无法核对「通过转失败」。本脚本把评论拆成三块：
  *   1) 逐用例表：从 `summary.matrix` 全量生成，用例一个不少、failureCodes 一个不丢；
  *      trial 列 = matrix 内 trial ∪ `trialsPlanned`，缺记录显示「—（缺失）」而不是省略；
- *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`（旧 summary 回退迁移后的 `runs/<case>/trial-N/preserved/runs/<case>/trial-N`）；
+ *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`；旧 summary 按 case 类型回退到
+ *      迁移后的真实 `preserved/` 路径，路径不存在时明确写「证据目录缺失」，不发布断链；
  *   3) 日志尾部：固定最后 `LOG_TAIL_LINES` 行，只作附录，并明示「完整结果以上表为准」。
  *
  * `summary.json` 缺失/不可解析时**不伪造结果**：写一份明确说「无法生成逐用例表」的
@@ -20,7 +21,7 @@
  *
  * 退出码：0=生成成功；1=summary 缺失/不可解析（仍写出说明正文）；2=参数错误。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const LOG_TAIL_LINES = 60;
@@ -36,6 +37,8 @@ export interface TrialVerdictEntry {
   failureCodes?: string[];
   /** Promptfoo sidecar path relative to the uploaded artifact root. */
   evidenceDir?: string;
+  /** CLI filesystem verification found no real directory; never render a link. */
+  evidenceMissing?: boolean;
 }
 
 export interface EvalSummary {
@@ -71,6 +74,56 @@ export function normalizeCompatibilitySummary(doc: unknown, expectedTrials?: num
   }
   if (expectedTrials !== undefined && (!Number.isSafeInteger(expectedTrials) || expectedTrials < 1)) throw new Error('--expect-trials 非法');
   return { generatedAt: new Date().toISOString(), matrix, trialsPlanned: expectedTrials === undefined ? undefined : Array.from({ length: expectedTrials }, (_, i) => i + 1), samples: value.rows.length };
+}
+
+function fallbackEvidenceDir(caseId: string, trial: number): string {
+  return caseId.startsWith('SIM-')
+    ? `runs/${caseId}/trial-${trial}/preserved/${caseId}/${trial}/evidence`
+    : `runs/${caseId}/trial-${trial}/preserved/runs/${caseId}/trial-${trial}`;
+}
+
+function directoryExists(directory: string): boolean {
+  try {
+    return statSync(directory).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function existingEvidenceDir(artifactRoot: string, candidates: readonly (string | undefined)[]): string | undefined {
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate.trim() === '') continue;
+    const absolute = path.resolve(artifactRoot, candidate);
+    const relative = path.relative(artifactRoot, absolute);
+    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+    if (directoryExists(absolute)) return relative.split(path.sep).join('/');
+  }
+  return undefined;
+}
+
+/** Verify report-relative paths against the artifact that actually contains the summary. */
+export function hydrateEvidencePaths(summary: EvalSummary, artifactRoot: string): EvalSummary {
+  const matrix: EvalSummary['matrix'] = {};
+  for (const [caseId, trials] of Object.entries(summary.matrix)) {
+    matrix[caseId] = {};
+    for (const [key, entry] of Object.entries(trials)) {
+      const match = /^trial-(\d+)$/.exec(key);
+      if (entry.verdict === 'PASS' || match === null) {
+        matrix[caseId]![key] = entry;
+        continue;
+      }
+      const trial = Number(match[1]);
+      const evidenceDir = existingEvidenceDir(artifactRoot, [
+        entry.evidenceDir,
+        fallbackEvidenceDir(caseId, trial),
+        `runs/${caseId}/trial-${trial}`,
+      ]);
+      matrix[caseId]![key] = evidenceDir === undefined
+        ? { ...entry, evidenceDir: undefined, evidenceMissing: true }
+        : { ...entry, evidenceDir, evidenceMissing: false };
+    }
+  }
+  return { ...summary, matrix };
 }
 
 export interface EvalCommentMeta {
@@ -247,7 +300,13 @@ export function buildEvalComment(input: EvalCommentInput): string {
       const entry = trials[`trial-${number}`]!;
       if (entry.verdict === 'PASS') continue;
       const codes = (entry.failureCodes ?? []).map((code) => `\`${code}\``).join(', ');
-      const evidenceDir = entry.evidenceDir ?? `runs/${caseId}/trial-${number}/preserved/runs/${caseId}/trial-${number}`;
+      if (entry.evidenceMissing === true) {
+        failedTrials.push(
+          `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → 证据目录缺失（未生成链接）`,
+        );
+        continue;
+      }
+      const evidenceDir = entry.evidenceDir ?? fallbackEvidenceDir(caseId, number);
       failedTrials.push(
         `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/${evidenceDir}/\``,
       );
@@ -346,7 +405,8 @@ export function runCommentCli(argv: readonly string[]): number {
     const summary = parsedDoc !== null && typeof parsedDoc === 'object' && Array.isArray((parsedDoc as { rows?: unknown }).rows)
       ? normalizeCompatibilitySummary(parsedDoc, parsed.expectTrials)
       : parsedDoc as EvalSummary;
-    body = buildEvalComment({ summary, ...(logText !== undefined ? { logTail: logText } : {}), meta: parsed.meta });
+    const verifiedSummary = hydrateEvidencePaths(summary, path.dirname(path.resolve(parsed.summaryPath)));
+    body = buildEvalComment({ summary: verifiedSummary, ...(logText !== undefined ? { logTail: logText } : {}), meta: parsed.meta });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     body = buildUnavailableComment({

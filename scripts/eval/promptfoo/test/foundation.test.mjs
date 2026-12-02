@@ -270,6 +270,71 @@ test('compatibility rows carry production sidecar failureCodes and artifact-rela
   }
 });
 
+test('compatibility rows point early Sim failures at the real sidecar directory', async () => {
+  const { attachCompatibilityEvidence } = await import('../run.mjs');
+  mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+  const outDir = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-compat-'));
+  try {
+    const sidecar = path.join(outDir, 'runs', 'SIM-FIN-01', 'trial-1');
+    mkdirSync(sidecar, { recursive: true });
+    writeFileSync(path.join(sidecar, 'runner.error.log'), 'provider crashed\n');
+    const summary = buildCompatibilitySummary({ results: [{
+      success: false, error: 'provider crashed', repeatIndex: 0,
+      metadata: { fshineResult: { caseId: 'SIM-FIN-01', trial: 1, kind: 'sim', verdict: 'INCONCLUSIVE' } },
+    }] });
+    const enriched = await attachCompatibilityEvidence(summary, outDir, new Map([['SIM-FIN-01', { kind: 'sim' }]]));
+    assert.equal(enriched.rows[0].evidenceDir, 'runs/SIM-FIN-01/trial-1');
+    assert.equal(existsSync(path.join(outDir, enriched.rows[0].evidenceDir)), true, 'early-failure evidenceDir must resolve to a real directory');
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('provider errors without a sidecar do not invent an evidenceDir', async () => {
+  const { attachCompatibilityEvidence } = await import('../run.mjs');
+  mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+  const outDir = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-compat-'));
+  try {
+    const summary = buildCompatibilitySummary({ results: [{
+      success: false, error: 'provider crashed', repeatIndex: 0,
+      metadata: { fshineResult: { caseId: 'E04', trial: 1, kind: 'fixed', verdict: 'INCONCLUSIVE' } },
+    }] });
+    const enriched = await attachCompatibilityEvidence(summary, outDir, new Map([['E04', { kind: 'fixed' }]]));
+    assert.equal(Object.hasOwn(enriched.rows[0], 'evidenceDir'), false);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('fixed summary matrix points an incomplete trial at its real sidecar evidence', async () => {
+  mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+  const outDir = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-fixed-incomplete-'));
+  try {
+    const result = await runProcess(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+      '--suite', 'fixed', '--case', 'E01', '--trial', '1', '--out-dir', outDir,
+    ], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        LLM_API_BASE_URL: '',
+        LLM_API_KEY: '',
+        PROMPTFOO_DISABLE_TELEMETRY: '1',
+        PROMPTFOO_DISABLE_UPDATE: '1',
+      },
+    });
+    assert.equal(result.code, 2, result.stderr);
+    const summary = JSON.parse(readFileSync(path.join(outDir, 'summary.json'), 'utf8'));
+    const evidenceDir = summary.matrix.E01['trial-1'].evidenceDir;
+    assert.equal(typeof evidenceDir, 'string');
+    assert.equal(existsSync(path.join(outDir, evidenceDir)), true, 'summary matrix evidenceDir must resolve to a real directory');
+    const compatibility = JSON.parse(readFileSync(path.join(outDir, 'compatibility-summary.json'), 'utf8'));
+    assert.equal(compatibility.rows[0].evidenceDir, evidenceDir);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
 test('external output directories fail closed instead of splitting report and evidence links', async () => {
   const { resolveRunOutDir } = await import('../run.mjs');
   assert.throws(() => resolveRunOutDir('/tmp/fshine-external-report'), /仓内|out-dir/);
@@ -277,11 +342,30 @@ test('external output directories fail closed instead of splitting report and ev
   const inside = resolveRunOutDir('.runtime/promptfoo-compat');
   assert.equal(inside, path.join(REPO_ROOT, '.runtime/promptfoo-compat'));
   const external = `/tmp/fshine-external-${randomUUID()}`;
-  const result = await runProcess(process.execPath, [
-    '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'), '--out-dir', external,
-  ], { cwd: REPO_ROOT });
-  assert.equal(result.code, 2);
-  assert.match(result.stderr, /--out-dir 必须位于仓内/);
+  try {
+    const result = await runProcess(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'), '--out-dir', external,
+    ], { cwd: REPO_ROOT });
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /--out-dir 必须位于仓内/);
+  } finally {
+    rmSync(external, { recursive: true, force: true });
+  }
+});
+
+test('judge-selftest also rejects an external --out-dir before writing', async () => {
+  const external = `/tmp/fshine-selftest-${randomUUID()}`;
+  try {
+    const result = await runProcess(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+      '--judge-selftest', '--out-dir', external,
+    ], { cwd: REPO_ROOT });
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /--out-dir 必须位于仓内/);
+    assert.equal(existsSync(external), false);
+  } finally {
+    rmSync(external, { recursive: true, force: true });
+  }
 });
 
 test('preserved summary matrix carries each row evidenceDir', async () => {
@@ -293,7 +377,7 @@ test('preserved summary matrix carries each row evidenceDir', async () => {
   assert.equal(matrix.E01['trial-2'].evidenceDir, 'runs/E01/trial-2/preserved/runs/E01/trial-2');
 });
 
-test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing YAML', async () => {
+test('compatibility CLI aliases and trial overrides adapt to Promptfoo without changing YAML', async () => {
   const { parseArgs, buildTests } = await import('../run.mjs');
   const args = parseArgs(['--cases', 'e01,E04', '--case', 'SIM-FIN-05', '--trials', '2', '--concurrency', '3', '--out', '.runtime/compat']);
   assert.equal(args.suite, 'all');
@@ -315,7 +399,7 @@ test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing
   assert.equal(singleTest.metadata.fshineCase.trialOffset, 2);
 });
 
-test('legacy --suite <dir> remains a Promptfoo-routed compatibility entry', async () => {
+test('compatibility --suite <dir> remains a Promptfoo-routed entry', async () => {
   const { parseArgs } = await import('../run.mjs');
   const args = parseArgs(['--suite', 'scripts/eval/exploration/e05-adjacent', '--case', 'X01', '--trials', '1']);
   assert.equal(args.suite, 'scripts/eval/exploration/e05-adjacent');
@@ -333,7 +417,7 @@ test('exploration suite loader validates its lock and projects Promptfoo case me
   assert.equal(context.frozen.casesSha256, lock.casesSha256);
 });
 
-test('legacy Sim case modules are YAML projections rather than a second case catalog', async () => {
+test('compatibility Sim case modules are YAML projections rather than a second case catalog', async () => {
   const files = [
     'scripts/eval/sim/cases/index.ts',
     'scripts/eval/sim/cases/finance-cases.ts',
@@ -351,7 +435,7 @@ test('legacy Sim case modules are YAML projections rather than a second case cat
   assert.deepEqual(SIM_INTERACTION_CASES, projected.filter((entry) => ['SIM-INT-01', 'SIM-INT-02'].includes(entry.id)));
 });
 
-test('legacy --trial reaches the provider as a one-row trial offset', async () => {
+test('compatibility --trial reaches the provider as a one-row trial offset', async () => {
   process.env.PROMPTFOO_DISABLE_TELEMETRY = '1';
   process.env.PROMPTFOO_DISABLE_UPDATE = '1';
   const runId = `test-${randomUUID()}`;

@@ -12,7 +12,7 @@
  * 任一断言失败 → 退出 1；全部通过 → 打印 `VERIFY OK: cases=15 trials=... failureCodes=... tail=60`。
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -101,6 +101,12 @@ export function runVerification(): VerificationResult {
     const logPath = path.join(dir, 'run.log');
     const outPath = path.join(dir, 'comment.md');
     writeFileSync(summaryPath, `${JSON.stringify(buildFixtureSummary(), null, 2)}\n`);
+    for (const [caseId, entries] of Object.entries(CASE_TRIALS)) {
+      entries.forEach((entry, index) => {
+        if (entry.verdict === 'PASS') return;
+        mkdirSync(path.join(dir, 'runs', caseId, `trial-${index + 1}`, 'preserved', 'runs', caseId, `trial-${index + 1}`), { recursive: true });
+      });
+    }
 
     const logLines = Array.from({ length: 75 }, (_, index) => `log-line-${String(index + 1).padStart(2, '0')}`);
     writeFileSync(logPath, `${logLines.join('\n')}\n`);
@@ -146,7 +152,7 @@ export function runVerification(): VerificationResult {
 
     for (const [caseId, entries] of Object.entries(CASE_TRIALS)) {
       entries.forEach((entry, index) => {
-        const evidenceDir = `${EVIDENCE_ROOT}/runs/${caseId}/trial-${index + 1}`;
+        const evidenceDir = `${EVIDENCE_ROOT}/runs/${caseId}/trial-${index + 1}/preserved/runs/${caseId}/trial-${index + 1}`;
         if (entry.verdict === 'PASS') {
           assert.ok(!comment.includes(evidenceDir), `PASS 样本不应出现在失败证据清单：${evidenceDir}`);
         } else {

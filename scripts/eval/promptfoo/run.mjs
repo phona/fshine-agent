@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -132,11 +132,23 @@ export function resolveRunOutDir(value) {
   return outDir;
 }
 
+function directoryExists(directory) {
+  try {
+    return statSync(directory).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function artifactRelativeEvidenceDir(outDir, sidecarRoot, caseId, trial, kind) {
   const sidecar = caseTrialDir(sidecarRoot, caseId, trial);
-  const evidenceDir = kind === 'sim'
-    ? path.join(sidecar, 'preserved', caseId, String(trial), 'evidence')
-    : path.join(sidecar, 'preserved', 'runs', caseId, `trial-${trial}`);
+  const candidates = kind === 'sim'
+    ? [path.join(sidecar, 'preserved', caseId, String(trial), 'evidence'), sidecar]
+    : kind === 'fixed' || kind === 'exploration'
+      ? [path.join(sidecar, 'preserved', 'runs', caseId, `trial-${trial}`), sidecar]
+      : [sidecar];
+  const evidenceDir = candidates.find((candidate) => directoryExists(candidate));
+  if (evidenceDir === undefined) return undefined;
   return isInsideRoot(outDir, evidenceDir)
     ? path.relative(outDir, evidenceDir).split(path.sep).join('/')
     : repoRelative(evidenceDir);
@@ -162,6 +174,7 @@ export async function attachCompatibilityEvidence(summary, outDir, caseKinds, si
     const kind = caseKinds.get(row.caseId)?.kind ?? row.kind;
     const sidecar = caseTrialDir(sidecarRoot, row.caseId, row.trial);
     const evidenceDir = artifactRelativeEvidenceDir(outDir, sidecarRoot, row.caseId, row.trial, kind);
+    const evidence = evidenceDir === undefined ? {} : { evidenceDir };
     if (kind === 'fixed' || kind === 'exploration') {
       const failureCodes = preservedFailureCodes(
         sidecar,
@@ -169,9 +182,9 @@ export async function attachCompatibilityEvidence(summary, outDir, caseKinds, si
         row.trial,
         row.verdict === 'PASS' || row.verdict === 'FAIL',
       );
-      return { ...row, kind, failureCodes, evidenceDir };
+      return { ...row, kind, failureCodes, ...evidence };
     }
-    return { ...row, ...(kind === undefined ? {} : { kind }), evidenceDir };
+    return { ...row, ...(kind === undefined ? {} : { kind }), ...evidence };
   });
   return { ...summary, rows };
 }
@@ -234,7 +247,7 @@ async function main() {
   }
   if (args.judgeSelftest) {
     const { runJudgeSelftest } = await import('../convergence-r1/selftest.ts');
-    process.exitCode = runJudgeSelftest(args.outDir ?? path.join(REPO_ROOT, '.runtime', 'eval-r1'));
+    process.exitCode = runJudgeSelftest(resolveRunOutDir(args.outDir ?? path.join('.runtime', 'eval-r1')));
     return;
   }
   if (args.judgeExisting !== null) {

@@ -9,7 +9,7 @@ export interface CompatibilityRow {
   readonly error: string | null;
   /** Original judge-produced codes, copied from the preserved sidecar summary. */
   readonly failureCodes?: readonly string[];
-  /** Artifact-relative directory containing this trial's complete evidence. */
+  /** Artifact-relative directory that exists; omitted when no sidecar was produced. */
   readonly evidenceDir?: string;
 }
 
