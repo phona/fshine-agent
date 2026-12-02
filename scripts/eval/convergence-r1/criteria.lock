@@ -1,6 +1,6 @@
 {
   "generatedBy": "node --import tsx scripts/eval/convergence-r1/freeze.ts",
-  "frozenAt": "2026-12-02T15:26:08.526Z",
+  "frozenAt": "2026-12-02T15:49:37.148Z",
   "criteriaSha256": "8d7a00d7d3a5483909fe25d43323314288145ef53742c710c325163a4c842398",
   "casesSha256": "6c685cbf94660a099dc3c220ea4dd6de2086a29a91721f8d24609bc1b64797a5",
   "files": {
@@ -10,9 +10,9 @@
     "scripts/eval/convergence-r1/hash.ts": "e03bdcacc362515796cf6d248f2244a2b31b3e19ceddaee32cd7ec6795376637",
     "scripts/eval/convergence-r1/evidence.ts": "3213c3913a00e4397a1d9c3fcf88db7902653bf544c17b5a0315918896f4cae7",
     "scripts/eval/convergence-r1/selftest.ts": "cfaec634cde11f117dc1f0bfb1d8d99c1f267b581ea43782c6a658564bbeea59",
-    "scripts/eval/convergence-r1/run-trial.ts": "9c1de77e546258ffeebf9405b20c21369b6cf1ee35cbd41157299289a681b6c4",
+    "scripts/eval/convergence-r1/run-trial.ts": "9d4f3eff6e7993607832a025e08ecd5e172256287286e8bf8928b06288593853",
     "scripts/eval/promptfoo/cases/fixed.yaml": "84283714eb0e520448966f2dfe1be14af70080b7034c1e67044440e0bb328b28",
-    "scripts/eval/promptfoo/runner/fixed.ts": "89a60c497a751d80b5c3c33d00cdc79dad116eca16a6f1a3c03243f2bf9cff35",
+    "scripts/eval/promptfoo/runner/fixed.ts": "732e5d46336b7f94fad595875429f84107ca57945bc66baabed26138048618e1",
     "scripts/eval/promptfoo/runner/fixed-cases.ts": "6d5eeaf01625a4cb487226c7fd00f8630ff0cd84ea6963fe01ab2067cdfbca2e",
     "scripts/eval/promptfoo/runner/fixed-oracles.ts": "e95050f874766f00ace5718c6c15fe124a0979e42df6491adc1dd9ec1080d6b9"
   },

@@ -142,6 +142,8 @@ test('lint rejects duplicate ids, unknown oracle/fixture, kind drift, and malfor
 test('provider derives trial from repeatIndex and never uses _conversation', () => {
   assert.equal(trialFromContext({ repeatIndex: 0 }), 1);
   assert.equal(trialFromContext({ repeatIndex: 2 }), 3);
+  assert.equal(trialFromContext({ repeatIndex: 0, test: { metadata: { fshineCase: { trialOffset: 2 } } } }), 3);
+  assert.throws(() => trialFromContext({ repeatIndex: 0, test: { metadata: { fshineCase: { trialOffset: -1 } } } }), /trialOffset/);
   assert.equal(trialFromContext({}), 1);
   const request = buildProviderRequest({
     caseDef: { caseId: 'E01', kind: 'fixed', oracleId: 'oracle:convergence-r1:E01', fixtureId: 'dummy-platform:default' },
@@ -207,6 +209,71 @@ test('compatibility summary keeps every case×trial row', () => {
   assert.equal(summary.inconclusive, 1);
   assert.equal(summary.assertionFailures, 1);
   assert.equal(summary.rows.length, 4);
+});
+
+test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing YAML', async () => {
+  const { parseArgs, buildTests } = await import('../run.mjs');
+  const args = parseArgs(['--cases', 'e01,E04', '--case', 'SIM-FIN-05', '--trials', '2', '--concurrency', '3', '--out', '.runtime/compat']);
+  assert.equal(args.suite, 'all');
+  assert.deepEqual(args.caseIds, ['E01', 'E04', 'SIM-FIN-05']);
+  assert.equal(args.trials, 2);
+  assert.equal(args.maxConcurrency, 3);
+  assert.equal(args.outDir, '.runtime/compat');
+
+  const catalog = loadCaseCatalog();
+  const selected = catalog.cases.filter((entry) => args.caseIds.includes(entry.caseId));
+  const tests = buildTests(selected, args);
+  assert.deepEqual(tests.map((entry) => entry.options.repeat), [2, 2, 2]);
+  assert.deepEqual(tests.map((entry) => entry.metadata.fshineCase.caseId), ['E01', 'E04', 'SIM-FIN-05']);
+  assert.ok(tests.every((entry) => entry.metadata.fshineCase.trials === 2));
+
+  const single = parseArgs(['--suite', 'fixed', '--case', 'C01', '--trial', '3', '--max-concurrency', '2']);
+  const singleTest = buildTests([catalog.cases[0]], single)[0];
+  assert.equal(singleTest.options.repeat, 1);
+  assert.equal(singleTest.metadata.fshineCase.trialOffset, 2);
+});
+
+test('legacy Sim case modules are YAML projections rather than a second case catalog', async () => {
+  const files = [
+    'scripts/eval/sim/cases/index.ts',
+    'scripts/eval/sim/cases/finance-cases.ts',
+    'scripts/eval/sim/cases/interaction-cases.ts',
+  ];
+  for (const file of files) {
+    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    assert.match(source, /promptfoo\/runner\/sim-cases/, `${file} must re-export the YAML loader`);
+    assert.doesNotMatch(source, /const\s+SIM_[A-Z0-9_]+\s*:\s*SimCase\s*=/, `${file} must not declare SimCase literals`);
+  }
+  const { SIM_READ_CASES, SIM_INTERACTION_CASES } = await import('../../sim/cases/index.ts');
+  const { loadSimCatalog, simCaseFromYaml } = await import('../runner/sim-cases.ts');
+  const projected = loadSimCatalog().map(simCaseFromYaml);
+  assert.deepEqual(SIM_READ_CASES, projected.filter((entry) => !entry.id.startsWith('SIM-INT-') && !['SIM-09', 'SIM-10'].includes(entry.id)));
+  assert.deepEqual(SIM_INTERACTION_CASES, projected.filter((entry) => ['SIM-INT-01', 'SIM-INT-02'].includes(entry.id)));
+});
+
+test('legacy --trial reaches the provider as a one-row trial offset', async () => {
+  process.env.PROMPTFOO_DISABLE_TELEMETRY = '1';
+  process.env.PROMPTFOO_DISABLE_UPDATE = '1';
+  const runId = `test-${randomUUID()}`;
+  process.env.FSHINE_PROMPTFOO_RUN_ID = runId;
+  const { evaluate } = await import('promptfoo');
+  const { default: Provider } = await import('../provider/fshine-provider.mjs');
+  const { buildTests, parseArgs } = await import('../run.mjs');
+  const blockedCase = {
+    caseId: 'BLOCKED-TRIAL', kind: 'fixed', sourceCaseId: 'E01', fixtureId: 'dummy-platform:default',
+    oracleId: 'oracle:convergence-r1:E01', trials: 3, blocked: { reason: 'smoke only' },
+  };
+  try {
+    const evaluation = await evaluate({
+      providers: [new Provider()],
+      prompts: [{ raw: '{{caseId}}', label: 'fshine-test' }],
+      tests: buildTests([blockedCase], parseArgs(['--trial', '3'])),
+    }, { cache: false, maxConcurrency: 1, repeat: 1, showProgressBar: false, silent: true });
+    assert.deepEqual(evaluation.results.map((result) => result.metadata.fshineResult.trial), [3]);
+    assert.equal(evaluation.results[0].success, false);
+  } finally {
+    rmSync(path.join(REPO_ROOT, '.runtime', 'promptfoo', runId), { recursive: true, force: true });
+  }
 });
 
 test('Promptfoo expands one case into case×trial and runs the fshine assertion', async () => {

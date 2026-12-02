@@ -9,20 +9,21 @@
 | 入口 | 命令 | 判定与退出码 |
 | --- | --- | --- |
 | 用户级黑盒 `eval:user` | `npm run eval:user`（`package.json:17`） | 真模型 + 仓内 dummy，与 `ask` 同源装配；根入口委派隔离的 `scripts/eval/promptfoo`，E01–E15 共 15 例。Promptfoo **只接管编排/报告**；verdict 与失败码仍由 convergence-r1 冻结 Oracle 产出，不重建产品 Runtime、不复制第二份判据。0=无 FAIL，1=有 FAIL/BLOCKED/assertion 失败，2=infra/INCONCLUSIVE |
+| 模拟用户 `eval:sim` | `npm run eval:sim`（`package.json:18`） | 真模型 + 仓内 dummy；根入口委派同一 Promptfoo provider，用例唯一源为 `scripts/eval/promptfoo/cases/sim.yaml`。enabled 用例执行，blocked 用例保留登记；退出码同上 |
 | 确定性面 `eval:cap01` | `npm run eval:cap01`（`package.json:19`） | 零真模型/零网络/零真渠道；8 面串行（`scripts/eval/cap01/run-all.ts:34-43`），每面子进程退出码即结论，汇总 `summary.json`（`:98-99`） |
 | 渠道级 wecom-sim | `node --import tsx scripts/eval/wecom-sim/run.ts`（`scripts/eval/wecom-sim/run.ts:4`） | 真 createServer + dummy + 假企微 SDK；判定全来自 vitest 用例，任一失败退出码非 0（`:6-9`） |
 
 - F 组钉写确认（提案零写入 → 确认后 commit 可读回 → 二次确认只执行一次，`scripts/eval/wecom-sim/cases-f-write.test.ts:5-8`）；G 组钉后台受理与查询不重执行（`scripts/eval/wecom-sim/cases-g-task.test.ts:7-10`）。
 - 补充入口 `eval:bizprobe` / `eval:bizbatch2` / `eval:bizbatch3`（`package.json:20-22`）；infra 门缺 key / 锁不符 → `exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:188-194`）。
-- 现行用例集以 `scripts/eval/convergence-r1/cases.ts` 的 `ALL_CASES` 为准，共 **15 例**。旧「12 例 / 14 例」是扩样过程中的历史读数，不再作为 workflow 计划；workflow 独立预期集与全样本守卫见 `scripts/eval/promptfoo-ci-guard.test.ts`。
+- 现行用例集以 `scripts/eval/promptfoo/cases/fixed.yaml` 与 `sim.yaml` 为唯一可执行源，分别覆盖 E01–E15 与 SIM 系列；旧 TS 只保留 YAML 投影兼容层。旧「12 例 / 14 例」是扩样过程中的历史读数，不再作为 workflow 计划；workflow 独立预期集与全样本守卫见 `scripts/eval/promptfoo-ci-guard.test.ts`。
 - CI 边界：主 `ci.yml` 仍只执行 typecheck + Vitest，不安装 Promptfoo；eval workflow 在根 `npm ci` 后执行 `npm --prefix scripts/eval/promptfoo ci`。生产依赖闭包禁止 Promptfoo（守卫同上）。
 ## 二、判据与 criteria.lock 冻结纪律
 
 - 冻结：`node --import tsx scripts/eval/convergence-r1/freeze.ts` 重算 `criteriaSha256`/`casesSha256` 与逐文件哈希写入 `criteria.lock`（`scripts/eval/convergence-r1/freeze.ts:22-48`）。
-- 运行前 runner 重算两个聚合哈希比对，不一致打印「冻结后不得修改」并 `exit 2` 拒绝运行（fail-closed，`scripts/eval/convergence-r1/runner.ts:217-230`）；套件锁同构（`scripts/eval/business-e2e/run.ts:85-100`）。
+- 运行前 fixed runner 重算两个聚合哈希比对，不一致打印「冻结后不得修改」并 `exit 2` 拒绝运行（fail-closed，`scripts/eval/promptfoo/runner/fixed.ts:43-52`）；套件锁同构（`scripts/eval/business-e2e/run.ts:85-100`）。
 - 判据本体是代码：`CRITERIA_VERSION`/`JUDGE_VERSION`/`RUNNER_VERSION` 与失败码表（`scripts/eval/convergence-r1/criteria.ts:7-24`）；机械判定 `judgeMechanical`（`scripts/eval/business-e2e/judge.ts:138`）。
 - 变更纪律：不得回改旧预注册，只能「作废对应批次 → 追加新预注册（新 run 编号）→ 重跑」（`docs/history/r4-stability-prereg.md:5`）。
-- ⚠️ **锁只校验 criteria/cases 两个聚合值，不校验 `files` 表**（`scripts/eval/convergence-r1/runner.ts:225-226`）：判定器/用例文件冻结靠提交纪律，不靠锁。
+- ⚠️ **锁只校验 criteria/cases 两个聚合值，不校验 `files` 表**（`scripts/eval/promptfoo/runner/fixed.ts:48-50`）：判定器/用例文件冻结靠提交纪律，不靠锁。
 ## 三、预注册：N 与判据先写死
 
 - 铁律：预注册先于运行写死；运行后新增数字只进报告与 `.runtime`，不得回填（`docs/history/long-session-prereg.md:321`；`docs/history/business-e2e-batch2-prereg.md:5`）。

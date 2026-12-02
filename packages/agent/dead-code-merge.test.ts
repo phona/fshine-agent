@@ -233,7 +233,7 @@ describe('issue #72 · 冻结组：convergence-r1 的 sha256Hex 不动，eval �
     expect(frozen.exported).toBe(true);
     // 冻结件的入参形状（`string | Buffer`）与 ask 面那份（`string`）不同——合并即改判据面。
     expect(frozen.signature).toBe('sha256Hex(text: string | Buffer): string');
-    expect(hasValueImport('scripts/eval/sim/run.ts', '../convergence-r1/hash')).toBe(true);
+    expect(hasValueImport('scripts/eval/sim/run-library.ts', '../convergence-r1/hash')).toBe(true);
     expect(hasValueImport('scripts/eval/sim/skill-telemetry.ts', '../convergence-r1/hash')).toBe(true);
   });
 });

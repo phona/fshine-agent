@@ -40,7 +40,7 @@ function messageFromJudgment(judgment: JudgmentLike | undefined): string {
   return reasons !== undefined && reasons.length > 0 ? reasons.join('; ') : 'fixed runner 未给出可判结论';
 }
 
-function frozenRun(): FrozenRun {
+export function loadFrozenRun(): FrozenRun {
   const criteriaText = JSON.stringify(JSON.parse(stableStringify(buildCriteriaDocument())), null, 2) + '\n';
   const casesText = JSON.stringify(JSON.parse(stableStringify(FIXED_CASES)), null, 2) + '\n';
   const criteriaSha256 = sha256(criteriaText);
@@ -59,8 +59,8 @@ export async function runFixedCase(request: FixedRunRequest): Promise<SidecarRes
   const sourceCase = fixedCaseFromYaml(caseDef);
   const fixture = resolveFixtureDeclaration(caseDef.fixtureId);
   mkdirSync(sidecarDir, { recursive: true });
-  const legacyOut = path.join(sidecarDir, 'legacy');
-  const trialDir = path.join(legacyOut, 'runs', sourceCase.id, `trial-${trial}`);
+  const evidenceOut = path.join(sidecarDir, 'legacy');
+  const trialDir = path.join(evidenceOut, 'runs', sourceCase.id, `trial-${trial}`);
   const required = [
     'inputs.json', 'audit.jsonl', 'audit.index.json', 'executions.json', 'toolcalls.jsonl',
     'reply.jsonl', 'meta.json', 'transcript.main.json', 'transcript.worker.jsonl',
@@ -72,7 +72,7 @@ export async function runFixedCase(request: FixedRunRequest): Promise<SidecarRes
   let infraError: string | undefined;
   try {
     if (aborted(signal)) throw new Error('fixed run 已中止');
-    const frozen = frozenRun();
+    const frozen = loadFrozenRun();
     ({ judgment, leak, shape } = await runTrial({
       caseDef: sourceCase,
       trial,
@@ -84,7 +84,7 @@ export async function runFixedCase(request: FixedRunRequest): Promise<SidecarRes
   } catch (error) {
     infraError = error instanceof Error ? error.message : String(error);
     try {
-      const frozen = frozenRun();
+      const frozen = loadFrozenRun();
       judgment = judgeTrial({
         trialDir, caseDef: sourceCase, trial,
         criteriaSha256: frozen.criteriaSha256, casesSha256: frozen.casesSha256,

@@ -47,6 +47,7 @@ npm run tasks -- <taskId> --redo     # 以该任务存储的交办原文逐字�
 npm run ops                          # 生成运营快照（本地只读 HTML；缺省 .runtime/ops/index.html）
 npm start                            # 企微长连接 server（需 config/agent.yaml + 企微凭据）
 npm run eval:user                    # 用户级黑盒评测（15 用例，真实模型 + 仓内 dummy 夹具）
+npm run eval:sim                     # 模拟用户评测（YAML 单源，真实模型 + 仓内 dummy 夹具）
 ```
 
 ## 运行（产品面）
@@ -116,8 +117,9 @@ npm run tasks -- <taskId> --redo         # 以该任务存储的交办原文逐�
 - 测试入口：`npm run test`（vitest，unit project；含渠道假体、运行时拒绝路径、重启连续性、
   过渡命名收敛守卫）。
 - 评测入口：`npm run eval:user`（用户级黑盒评测，15 用例；真实模型 + 仓内 dummy 夹具，与
-  `npm run ask` 同源装配；逐样本证据与判据见 `scripts/eval/convergence-r1/README.md`）。
-  根入口委派隔离的 Promptfoo 子项目；**Promptfoo 仅接管 eval 编排/报告，不重建产品 Runtime、不复制判据**。
+  `npm run ask` 同源装配；逐样本证据与判据见 `scripts/eval/convergence-r1/README.md`）与
+  `npm run eval:sim`（模拟用户评测；用例唯一源为 `scripts/eval/promptfoo/cases/sim.yaml`）。
+  两个根入口都委派隔离的 Promptfoo 子项目；**Promptfoo 仅接管 eval 编排/报告，不重建产品 Runtime、不复制判据**。
   真实模型 workflow 面：`eval-real.yml`（全量用例，advisory）与 `eval-nightly.yml`（全量用例 ×3，当前 15 例）——
   **配置就绪 ≠ 持续运行已启用**：两者分别触发于 `main` 的 push/PR 与每日 cron；当前工作线未合入
   `main`、远端 Secrets（`LLM_API_*`）未经本仓验证，故在合入并留档首次真实运行之前，不构成持续保障

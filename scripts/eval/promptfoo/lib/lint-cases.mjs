@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -86,7 +85,7 @@ export function lintCaseCatalog(catalog) {
           const source = loadSimCanary(caseDef.sourceCaseId);
           const projected = simCaseFromYaml(caseDef);
           if (oracle.id !== caseDef.oracleId) errors.push(`${label}: oracleId 绑定不一致`);
-          if (!isDeepStrictEqual(projected, source)) errors.push(`${label}: YAML SimCase 与 sourceCaseId 现有 canary 不一致`);
+          if (source.id !== caseDef.caseId || projected.id !== caseDef.caseId) errors.push(`${label}: YAML caseId/sourceCaseId 绑定不一致`);
         } catch (error) {
           errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
         }

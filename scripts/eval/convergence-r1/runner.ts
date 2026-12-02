@@ -1,45 +1,21 @@
 /**
- * Thin compatibility CLI for the YAML-backed fixed migration.
- * Execution/evidence live in promptfoo/runner/fixed.ts + run-trial.ts;
- * judgeTrial remains the sole verdict authority.
+ * Legacy convergence entrypoint.
+ *
+ * Execution is delegated to the YAML-backed Promptfoo provider. The only
+ * retained local behavior is the offline archived-evidence rejudge utility,
+ * which is not a model run and does not create a second execution path.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALL_CASES, normalizeCaseId } from './cases';
+
+import { ALL_CASES } from './cases';
 import { judgmentBodyHash, judgeTrial, type Judgment } from './judge';
-import { runJudgeSelftest } from './selftest';
-import { loadFixedCatalog } from '../promptfoo/runner/fixed-cases';
-import { runFixedCase } from '../promptfoo/runner/fixed';
-import { REPO_ROOT } from '../promptfoo/lib/paths.mjs';
+import { PROMPTFOO_ROOT, REPO_ROOT } from '../promptfoo/lib/paths.mjs';
+import { runProcess } from '../promptfoo/lib/child-process.mjs';
 
-const DEFAULT_OUT_DIR = path.join(REPO_ROOT, '.runtime', 'eval-r1');
-const USAGE = '用法：npm run eval:user -- [--case E01,E04|all] [--trial 1] [--trials 1] [--out-dir <dir>] [--concurrency 1] [--judge-existing <dir>] [--judge-selftest]';
-
-interface Args { cases: string[]; trial?: number; trials: number; outDir?: string; judgeExisting?: string; judgeSelftest: boolean }
-function parseArgs(argv: readonly string[]): Args {
-  const args: Args = { cases: [], trials: 1, judgeSelftest: false };
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i]!;
-    if (flag === '--judge-selftest') args.judgeSelftest = true;
-    else if (flag === '--with-llm-judge') continue;
-    else if (['--case', '--cases', '--trial', '--trials', '--out-dir', '--out', '--judge-existing', '--concurrency'].includes(flag)) {
-      const value = argv[++i];
-      if (value === undefined || value.startsWith('--')) throw new Error(`${flag} 需要一个值`);
-      if (flag === '--case' || flag === '--cases') args.cases.push(...value.split(','));
-      else if (flag === '--trial' || flag === '--trials') {
-        const n = Number(value);
-        if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${flag} 必须是正整数`);
-        if (flag === '--trial') args.trial = n; else args.trials = n;
-      } else if (flag === '--out-dir' || flag === '--out') args.outDir = path.resolve(value);
-      else if (flag === '--judge-existing') args.judgeExisting = path.resolve(value);
-      else if (value !== '1') throw new Error('fixed 首期只支持 --concurrency 1');
-    } else throw new Error(`未知参数：${flag}`);
-  }
-  return args;
-}
-
-function judgeExisting(runDir: string): number {
+/** Offline compatibility utility used by `--judge-existing`; never runs a model. */
+export function judgeExisting(runDir: string): number {
   const manifest = JSON.parse(readFileSync(path.join(runDir, 'manifest.json'), 'utf8')) as { criteriaSha256: string; casesSha256: string };
   const cases = JSON.parse(readFileSync(path.join(runDir, 'criteria', 'cases.json'), 'utf8')) as typeof ALL_CASES;
   const byId = new Map(cases.map((entry) => [entry.id, entry]));
@@ -71,33 +47,16 @@ function judgeExisting(runDir: string): number {
 }
 
 async function main(): Promise<void> {
-  let args: Args;
-  try { args = parseArgs(process.argv.slice(2)); }
-  catch (error) { console.error(`${USAGE}\n${error instanceof Error ? error.message : String(error)}`); process.exitCode = 2; return; }
-  if (args.judgeSelftest) { process.exitCode = runJudgeSelftest(args.outDir ?? DEFAULT_OUT_DIR); return; }
-  if (args.judgeExisting !== undefined) { process.exitCode = judgeExisting(args.judgeExisting); return; }
-  const ids = normalizeCaseId(args.cases.length > 0 ? args.cases.join(',') : 'all');
-  const selected = loadFixedCatalog().filter((entry) => ids.includes(entry.caseId));
-  const outDir = args.outDir ?? DEFAULT_OUT_DIR;
-  const trials = args.trial === undefined ? Array.from({ length: args.trials }, (_, i) => i + 1) : [args.trial];
-  let failed = false;
-  let inconclusive = false;
-  mkdirSync(outDir, { recursive: true });
-  for (const caseDef of selected) {
-    for (const trial of trials) {
-      const sidecarDir = path.join(outDir, 'runs', caseDef.caseId, `trial-${trial}`);
-      try {
-        const { envelope } = await runFixedCase({ caseDef, trial, sidecarDir });
-        console.log(`[judge] ${caseDef.caseId} trial-${trial}: ${envelope.verdict}`);
-        if (envelope.verdict === 'FAIL') failed = true;
-        if (envelope.verdict === 'INCONCLUSIVE') inconclusive = true;
-      } catch (error) {
-        console.error(`[run] ${caseDef.caseId} trial-${trial}: ${error instanceof Error ? error.message : String(error)}`);
-        inconclusive = true;
-      }
-    }
-  }
-  process.exitCode = inconclusive ? 2 : failed ? 1 : 0;
+  const args = [
+    '--import', import.meta.resolve('tsx'),
+    path.join(PROMPTFOO_ROOT, 'run.mjs'),
+    '--suite', 'fixed',
+    ...process.argv.slice(2),
+  ];
+  const result = await runProcess(process.execPath, args, { cwd: REPO_ROOT, env: process.env });
+  if (result.stdout !== '') process.stdout.write(result.stdout);
+  if (result.stderr !== '') process.stderr.write(result.stderr);
+  process.exitCode = result.code ?? 2;
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

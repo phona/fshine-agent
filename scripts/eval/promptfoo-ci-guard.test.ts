@@ -53,9 +53,21 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(Object.keys(lock.packages).filter((name) => name.includes('promptfoo'))).toEqual([]);
   });
 
-  it('root eval:user delegates to the isolated Promptfoo project', () => {
+  it('root eval:user and eval:sim delegate to the isolated Promptfoo project', () => {
     const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
     expect(pkg.scripts['eval:user']).toContain('npm --prefix scripts/eval/promptfoo run eval');
+    expect(pkg.scripts['eval:user']).toContain('--suite fixed');
+    expect(pkg.scripts['eval:sim']).toContain('npm --prefix scripts/eval/promptfoo run eval');
+    expect(pkg.scripts['eval:sim']).toContain('--suite sim');
+  });
+
+  it('legacy convergence and Sim entrypoints only delegate execution to Promptfoo', () => {
+    const convergence = read('scripts/eval/convergence-r1/runner.ts');
+    const sim = read('scripts/eval/sim/run-real.ts');
+    expect(convergence).toContain("path.join(PROMPTFOO_ROOT, 'run.mjs')");
+    expect(sim).toContain("path.join(PROMPTFOO_ROOT, 'run.mjs')");
+    expect(convergence).not.toContain('runFixedCase(');
+    expect(sim).not.toContain('runSimSuite(');
   });
 
   it.each(['eval-real.yml', 'eval-nightly.yml'] as const)('%s has the full sample / install / retention wiring', (file) => {

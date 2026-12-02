@@ -1,6 +1,8 @@
 # convergence-r1 用户级黑盒评测（真实模型走 .env；执行层一律仓内 dummy 夹具）
 
-14 条用户级用例（E01–E14；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
+> 2026-12-02 起，执行入口委派 `scripts/eval/promptfoo`；E01–E15 的唯一可执行用例源是 `scripts/eval/promptfoo/cases/fixed.yaml`。本页保留判据、证据与离线复判口径；旧 CLI 参数由 Promptfoo 薄适配层继续接受。
+
+15 条用户级用例（E01–E15；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
 （`materializeEvalConfig → loadConfig → effectiveDeploymentEnv → safety-gate → createDummyCliClient
 → readOnlyOperationNames → createSqliteTaskRegistry(per-case db) → loadWorkerSkills → loadAgentProfile
 → createSession(真实 createPiTurnDriver ×2)`）。唯一允许的插桩是 TurnDriver 记录包装器（透传不改语义）。
@@ -13,9 +15,9 @@ npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--
 
 | 参数 | 语义 |
 | --- | --- |
-| `--case <id\|all>` | 选择用例：E01–E14（逗号分隔；`C01` 形态同义）；缺省 `all`（14 例） |
+| `--case <id\|all>` | 选择用例：E01–E15（逗号分隔；`C01` 形态同义）；缺省 `all`（15 例） |
 | `--trial <n>` | 只跑第 n 次（1 起） |
-| `--trials <n>` | 每个用例的轮数；缺省 1。nightly 用 `--trials 3`（14×3，全样本保留） |
+| `--trials <n>` | 每个用例的运行期轮数覆盖；缺省沿用 YAML 声明。nightly 用 `--trials 3`（15×3，全样本保留） |
 | `--out-dir <dir>` | 输出根目录；缺省 `.runtime/eval-r1` |
 | `--judge-existing <dir>` | 离线复判：只读该 run-dir 内冻结副本与证据，不跑模型、不读仓内可变文件、不触网；同输入 → 同 judgment |
 | `--judge-selftest` | 判定器自测：三类反例证据包 + 区分矩阵（不跑模型），写 `<out-dir>/judge-selftest/` |

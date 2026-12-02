@@ -6,10 +6,14 @@ import { DEFAULT_OUTPUT_ROOT, PROMPTFOO_ROOT, REPO_ROOT, caseTrialDir, readJson,
 
 export function trialFromContext(context = {}) {
   const repeatIndex = context.repeatIndex ?? 0;
+  const trialOffset = context.test?.metadata?.fshineCase?.trialOffset ?? context.vars?.trialOffset ?? 0;
   if (!Number.isSafeInteger(repeatIndex) || repeatIndex < 0) {
     throw new Error(`Promptfoo repeatIndex 非法：${String(repeatIndex)}`);
   }
-  return repeatIndex + 1;
+  if (!Number.isSafeInteger(trialOffset) || trialOffset < 0) {
+    throw new Error(`Promptfoo trialOffset 非法：${String(trialOffset)}`);
+  }
+  return repeatIndex + trialOffset + 1;
 }
 
 export function buildProviderRequest({ caseDef, trial, runId }) {
@@ -41,6 +45,7 @@ export function summarizeEnvelope(envelope, sha256) {
       fileCount: envelope.evidence.files.length,
     },
     replySha256: sha256Hex(envelope.reply),
+    error: envelope.error,
   };
 }
 

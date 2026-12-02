@@ -45,7 +45,7 @@
 守卫 `packages/agent/resource-policy-single-source.test.ts`：已删 `host.*` 六键与 `FSHINE_*` 覆盖口生产零引用（`:58-76`）；旋钮名只允许出现在登记的所有者文件，所有者表双向闭合（`:94-109`）。已知缺口：`runtime.taskRunWaitMs` 在类型面与策略缺省存在，但 YAML 白名单 `RUNTIME_KEYS` 未收（`packages/core/src/config.ts:140-155`），写它是「未知字段」，只有程序内注入可达。
 ## 5. 单一装配点
 
-生产面只有一条装配链 `assembleSessionCore`（`scripts/ask-runtime.ts:598`），顺序固定：stateDir/审计路径 → 隔离断言 → 执行面 → 底账 → 技能/角色 → 驱动 → `createSession`（`:600-620`）。入口差异全经输入面注入：`apps/server/server.ts:363`、`scripts/eval/convergence-r1/runner.ts:383`、`scripts/ask-replay.ts:588`、`scripts/ask.ts:212`。第二份装配会让允许集合派生、资源策略解析、拒绝话术各漂各的，产生「写着不生效」的假配置/假拒绝。
+生产面只有一条装配链 `assembleSessionCore`（`scripts/ask-runtime.ts:598`），顺序固定：stateDir/审计路径 → 隔离断言 → 执行面 → 底账 → 技能/角色 → 驱动 → `createSession`（`:600-620`）。入口差异全经输入面注入：`apps/server/server.ts:363`、`scripts/eval/promptfoo/runner/run-case.ts:47`、`scripts/ask-replay.ts:588`、`scripts/ask.ts:212`。旧 convergence/sim CLI 只委托 Promptfoo，不自行装配。第二份装配会让允许集合派生、资源策略解析、拒绝话术各漂各的，产生「写着不生效」的假配置/假拒绝。
 
 守卫 `scripts/p0-assembly-single-point.test.ts`：装配符号各只命中一个生产文件（`:171-184`）；六个入口沿相对导入图都到达该文件（`:186-193`）；五门拒绝话术各只一个生产文件（`:195-200`）。
 ## 6. 现行变更安全不变量（唯一提炼面）

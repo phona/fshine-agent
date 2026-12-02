@@ -101,16 +101,16 @@ for (const caseId of cases) {
     if (Array.isArray(doc.rows) && envelope === undefined) { console.error(`Promptfoo 原始结果缺 ${caseId}/${trial}`); process.exit(2); }
     const sidecar = envelope === undefined ? path.join(args.evidenceRoot, caseId, trial)
       : path.dirname(path.isAbsolute(envelope) ? envelope : path.resolve(envelope));
-    const legacyPath = path.join(sidecar, 'legacy', 'summary.json');
-    let legacy;
-    try { legacy = existsSync(legacyPath) ? JSON.parse(readFileSync(legacyPath, 'utf8')) : null; }
-    catch (error) { console.error(`无法读取 ${legacyPath}：${error.message}`); process.exit(2); }
-    const rawCodes = entry.failureCodes ?? legacy?.matrix?.[caseId]?.[trial]?.failureCodes;
+    const preservedSummaryPath = path.join(sidecar, 'legacy', 'summary.json');
+    let preservedSummary;
+    try { preservedSummary = existsSync(preservedSummaryPath) ? JSON.parse(readFileSync(preservedSummaryPath, 'utf8')) : null; }
+    catch (error) { console.error(`无法读取 ${preservedSummaryPath}：${error.message}`); process.exit(2); }
+    const rawCodes = entry.failureCodes ?? preservedSummary?.matrix?.[caseId]?.[trial]?.failureCodes;
     if (Array.isArray(doc.rows) && ['PASS', 'FAIL'].includes(entry.verdict) && rawCodes === undefined) {
-      console.error(`${caseId}/${trial} 缺原判据 failureCodes（${legacyPath}）`); process.exit(2);
+      console.error(`${caseId}/${trial} 缺原判据 failureCodes（${preservedSummaryPath}）`); process.exit(2);
     }
     const codes = rawCodes ?? [];
-    if (!Array.isArray(codes) || codes.some((code) => typeof code !== 'string')) { console.error(`${legacyPath} failureCodes 形状非法`); process.exit(2); }
+    if (!Array.isArray(codes) || codes.some((code) => typeof code !== 'string')) { console.error(`${preservedSummaryPath} failureCodes 形状非法`); process.exit(2); }
     for (const code of codes) if (HARD_FAIL_CODES.includes(code)) hardHits.push(`${caseId}/${trial}:${code}`);
     if (entry.verdict === 'PASS') pass += 1;
   }
