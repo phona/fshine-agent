@@ -23,9 +23,14 @@ function run(doc: any, evidence: Record<string, any> = {}, args: string[] = [], 
       evidence: { envelope: path.join(dir, rawRoot, row.caseId, `trial-${row.trial}`, 'envelope.json') },
     } } }));
     writeFileSync(path.join(dir, 'promptfoo-results.json'), JSON.stringify({ results }));
+    if (evidence['__noLegacy'] !== true) for (const row of doc.rows) {
+      const legacyDir = path.join(dir, rawRoot, row.caseId, `trial-${row.trial}`, 'legacy');
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(path.join(legacyDir, 'summary.json'), JSON.stringify({ matrix: { [row.caseId]: { [`trial-${row.trial}`]: { failureCodes: row.failureCodes ?? [] } } } }));
+    }
   }
   for (const [name, value] of Object.entries(evidence)) {
-    if (name === '__rawRoot') continue;
+    if (name === '__rawRoot' || name === '__noLegacy') continue;
     const target = path.join(dir, name); mkdirSync(path.dirname(target), { recursive: true }); writeFileSync(target, JSON.stringify(value));
   }
   const result = spawnSync(process.execPath, [GATE, '--summary', file, '--expect-cases', 'E01', '--expect-trials', '1', '--evidence-root', dir, ...args], { encoding: 'utf8' });
@@ -78,6 +83,9 @@ describe('eval-gate fail-closed completeness and safety', () => {
   });
   it('rejects missing Promptfoo raw results instead of bypassing hard-failure evidence', () => {
     expect(run(summary(), {}, [], false)).toBe(2);
+  });
+  it('rejects missing legacy failureCodes evidence instead of assuming no hard failure', () => {
+    expect(run(summary(), { __noLegacy: true })).toBe(2);
   });
   it('reads phantom codes from the sidecar path recorded by Promptfoo raw results', () => {
     expect(run(summary(), { __rawRoot: 'run-sidecar', 'run-sidecar/E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);

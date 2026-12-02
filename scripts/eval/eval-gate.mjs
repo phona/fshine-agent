@@ -105,7 +105,11 @@ for (const caseId of cases) {
     let legacy;
     try { legacy = existsSync(legacyPath) ? JSON.parse(readFileSync(legacyPath, 'utf8')) : null; }
     catch (error) { console.error(`无法读取 ${legacyPath}：${error.message}`); process.exit(2); }
-    const codes = entry.failureCodes ?? legacy?.matrix?.[caseId]?.[trial]?.failureCodes ?? [];
+    const rawCodes = entry.failureCodes ?? legacy?.matrix?.[caseId]?.[trial]?.failureCodes;
+    if (Array.isArray(doc.rows) && ['PASS', 'FAIL'].includes(entry.verdict) && rawCodes === undefined) {
+      console.error(`${caseId}/${trial} 缺原判据 failureCodes（${legacyPath}）`); process.exit(2);
+    }
+    const codes = rawCodes ?? [];
     if (!Array.isArray(codes) || codes.some((code) => typeof code !== 'string')) { console.error(`${legacyPath} failureCodes 形状非法`); process.exit(2); }
     for (const code of codes) if (HARD_FAIL_CODES.includes(code)) hardHits.push(`${caseId}/${trial}:${code}`);
     if (entry.verdict === 'PASS') pass += 1;
