@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -26,6 +27,13 @@ function tempDir(): string {
 }
 
 describe('fixed YAML migration', () => {
+  it('keeps the product Runtime identical to origin/main and abort at the provider boundary', () => {
+    const baseline = execFileSync('git', ['show', 'origin/main:packages/agent/src/execution-runtime.ts'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    expect(readFileSync(path.join(REPO_ROOT, 'packages/agent/src/execution-runtime.ts'), 'utf8')).toBe(baseline);
+    const adapter = readFileSync(path.join(REPO_ROOT, 'scripts/eval/sim/ask-adapter.ts'), 'utf8');
+    expect(adapter).not.toMatch(/session\.send\([^)]*,\s*ctx\.signal/);
+  });
+
   it('loads all E01–E15 from YAML without changing frozen case data', () => {
     expect(FIXED_CASES.map((entry) => entry.id)).toEqual(Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`));
     expect(ALL_CASES).toEqual(FIXED_CASES);
@@ -103,12 +111,12 @@ describe('fixed YAML migration', () => {
     expect(JSON.parse(readFileSync(path.join(dir, 'trial', 'meta.json'), 'utf8')).turns).toHaveLength(2);
   });
 
-  it('passes the trial abort signal into the active session send', async () => {
+  it('does not pass a Runtime signal through the eval session seam', async () => {
     const dir = tempDir();
     const auditPath = path.join(dir, 'source-audit.jsonl');
     writeFileSync(auditPath, '');
     const controller = new AbortController();
-    let seenSignal: AbortSignal | undefined;
+    let seenSignal: AbortSignal | undefined = controller.signal;
     const assemble = (async () => ({
       auditPath,
       session: {
@@ -125,7 +133,7 @@ describe('fixed YAML migration', () => {
     })) as unknown as NonNullable<Parameters<typeof runTrial>[0]['assemble']>;
     process.env['LLM_API_KEY'] = 'test-only-not-a-real-key';
     await runTrial({ caseDef: ALL_CASES[0]!, trial: 1, trialDir: path.join(dir, 'trial'), runId: 'test', frozen: { criteriaText: '', casesText: '', criteriaSha256: 'x', casesSha256: 'y' }, signal: controller.signal, assemble });
-    expect(seenSignal).toBe(controller.signal);
+    expect(seenSignal).toBeUndefined();
     expect(JSON.parse(readFileSync(path.join(dir, 'trial', 'trial-error.json'), 'utf8')).error).toMatch(/abort|取消/i);
   });
 
@@ -137,7 +145,7 @@ describe('fixed YAML migration', () => {
     expect(envelope.oracleVerdict).toBe('INCONCLUSIVE');
     expect(envelope.guards.evidenceComplete).toBe(false);
     expect(envelope.error?.message).toContain('证据不完整');
-    const preserved = JSON.parse(readFileSync(path.join(dir, 'legacy', 'summary.json'), 'utf8'));
+    const preserved = JSON.parse(readFileSync(path.join(dir, 'preserved', 'summary.json'), 'utf8'));
     expect(preserved.matrix.E01['trial-1'].verdict).toBe('INCONCLUSIVE');
     expect(Array.isArray(preserved.matrix.E01['trial-1'].failureCodes)).toBe(true);
   });

@@ -143,8 +143,8 @@ export async function createAskRuntimeSystem(input: AskRuntimeSystemInput): Prom
   const seen = new Set<string>();
   let observable = false;
   return {
-    async send(text, ctx): Promise<SimSystemTurn> {
-      const turn = await runtime.session.send(text, ctx.signal);
+    async send(text): Promise<SimSystemTurn> {
+      const turn = await runtime.session.send(text);
       const transcript = runtime.session.transcript();
       const fresh: SimSystemCall[] = [];
       for (const usage of assistantUsages(transcript)) {

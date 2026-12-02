@@ -264,7 +264,8 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       let result: Awaited<ReturnType<typeof session.send>> | undefined;
       try {
         signal?.throwIfAborted();
-        result = await session.send(caseDef.turns[index]!, signal);
+        result = await session.send(caseDef.turns[index]!);
+        signal?.throwIfAborted();
       } catch (error) {
         turnError = error instanceof Error ? error.message : String(error);
       } finally {
