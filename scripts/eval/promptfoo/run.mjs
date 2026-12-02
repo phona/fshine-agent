@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import FshineProvider from './provider/fshine-provider.mjs';
 import fshineCaseAssertion from './assertions/fshine-case.mjs';
 import { lintCaseCatalog, loadCaseCatalog } from './lib/lint-cases.mjs';
-import { DEFAULT_OUTPUT_ROOT, REPO_ROOT, caseTrialDir, isInsideRoot, readJson, repoRelative } from './lib/paths.mjs';
+import { REPO_ROOT, caseTrialDir, isInsideRoot, readJson, repoRelative } from './lib/paths.mjs';
 import { buildCompatibilitySummary } from './reports/compatibility-summary.ts';
 
 function positiveInteger(value, label, max = Number.MAX_SAFE_INTEGER) {
@@ -124,18 +124,26 @@ async function loadSelection(args) {
   return { selected, blockedCaseIds: lint.blockedCaseIds, defaultOutDir: null };
 }
 
+export function resolveRunOutDir(value) {
+  const outDir = path.resolve(REPO_ROOT, value);
+  if (!isInsideRoot(REPO_ROOT, outDir)) {
+    throw new Error('--out-dir 必须位于仓内，避免报告与逐样本证据链接断链');
+  }
+  return outDir;
+}
+
 function artifactRelativeEvidenceDir(outDir, sidecarRoot, caseId, trial, kind) {
   const sidecar = caseTrialDir(sidecarRoot, caseId, trial);
   const evidenceDir = kind === 'sim'
-    ? path.join(sidecar, 'legacy', caseId, String(trial), 'evidence')
-    : path.join(sidecar, 'legacy', 'runs', caseId, `trial-${trial}`);
+    ? path.join(sidecar, 'preserved', caseId, String(trial), 'evidence')
+    : path.join(sidecar, 'preserved', 'runs', caseId, `trial-${trial}`);
   return isInsideRoot(outDir, evidenceDir)
     ? path.relative(outDir, evidenceDir).split(path.sep).join('/')
     : repoRelative(evidenceDir);
 }
 
 function preservedFailureCodes(sidecar, caseId, trial, required) {
-  const summaryPath = path.join(sidecar, 'legacy', 'summary.json');
+  const summaryPath = path.join(sidecar, 'preserved', 'summary.json');
   if (!existsSync(summaryPath)) {
     if (required) throw new Error(`${caseId}/trial-${trial} 缺生产 sidecar failureCodes（${summaryPath}）`);
     return [];
@@ -168,13 +176,14 @@ export async function attachCompatibilityEvidence(summary, outDir, caseKinds, si
   return { ...summary, rows };
 }
 
-function matrixFromRows(rows) {
+export function matrixFromRows(rows) {
   const matrix = {};
   for (const row of rows) {
     matrix[row.caseId] ??= {};
     matrix[row.caseId][`trial-${row.trial}`] = {
       verdict: row.verdict,
       failureCodes: row.failureCodes ?? [],
+      ...(row.evidenceDir === undefined ? {} : { evidenceDir: row.evidenceDir }),
     };
   }
   return matrix;
@@ -244,14 +253,11 @@ async function main() {
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runId = `run-${stamp}-${Math.random().toString(16).slice(2, 8)}`;
-  const outDir = path.resolve(REPO_ROOT, args.outDir ?? selection.defaultOutDir ?? path.join('.runtime', 'promptfoo', runId));
+  const outDir = resolveRunOutDir(args.outDir ?? selection.defaultOutDir ?? path.join('.runtime', 'promptfoo', runId));
   mkdirSync(outDir, { recursive: true });
   process.env.FSHINE_PROMPTFOO_RUN_ID = runId;
-  // Workflow/report roots live in the repo and carry their own evidence. Preserve
-  // the historical external --out-dir seam by keeping its sidecars repo-local.
-  const sidecarRoot = isInsideRoot(REPO_ROOT, outDir)
-    ? path.join(outDir, 'runs')
-    : path.join(DEFAULT_OUTPUT_ROOT, runId);
+  // Report and evidence stay in the same repo-local artifact so every relative link resolves.
+  const sidecarRoot = path.join(outDir, 'runs');
   process.env.FSHINE_PROMPTFOO_SIDECAR_ROOT = sidecarRoot;
   process.env.PROMPTFOO_DISABLE_TELEMETRY ??= '1';
   process.env.PROMPTFOO_DISABLE_UPDATE ??= '1';

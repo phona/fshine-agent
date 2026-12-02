@@ -11,7 +11,7 @@
  *     sha256 与锁一致——P0 若误改 R3 冻结面即红。
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -52,7 +52,9 @@ function readLock(): Lock {
 
 describe('P0-T02 runner 默认路径与 criteria.lock 校验不变', () => {
   it('默认路径 lock 校验通过；manifest 的 criteria/cases 哈希与冻结锁一致（无模型请求）', () => {
-    const outDir = mkdtempSync(path.join(os.tmpdir(), 'p0-runner-lock-'));
+    const runtimeRoot = path.join(REPO_ROOT, '.runtime');
+    mkdirSync(runtimeRoot, { recursive: true });
+    const outDir = mkdtempSync(path.join(runtimeRoot, 'p0-runner-lock-'));
     dirs.push(outDir);
     const result = spawnSync(
       process.execPath,

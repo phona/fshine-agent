@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -251,8 +251,10 @@ test('compatibility rows carry production sidecar failureCodes and artifact-rela
   const outDir = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-compat-'));
   try {
     const sidecar = path.join(outDir, 'runs', 'E01', 'trial-1');
-    mkdirSync(path.join(sidecar, 'legacy'), { recursive: true });
-    writeFileSync(path.join(sidecar, 'legacy', 'summary.json'), JSON.stringify({
+    mkdirSync(path.join(sidecar, 'preserved'), { recursive: true });
+    const evidenceDir = path.join(sidecar, 'preserved', 'runs', 'E01', 'trial-1');
+    mkdirSync(evidenceDir, { recursive: true });
+    writeFileSync(path.join(sidecar, 'preserved', 'summary.json'), JSON.stringify({
       matrix: { E01: { 'trial-1': { verdict: 'FAIL', failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } },
     }));
     const summary = buildCompatibilitySummary({ results: [{
@@ -261,10 +263,34 @@ test('compatibility rows carry production sidecar failureCodes and artifact-rela
     }] });
     const enriched = await attachCompatibilityEvidence(summary, outDir, new Map([['E01', { kind: 'fixed' }]]));
     assert.deepEqual(enriched.rows[0].failureCodes, ['FAIL_PHANTOM_SUCCESS']);
-    assert.equal(enriched.rows[0].evidenceDir, 'runs/E01/trial-1/legacy/runs/E01/trial-1');
+    assert.equal(enriched.rows[0].evidenceDir, 'runs/E01/trial-1/preserved/runs/E01/trial-1');
+    assert.equal(existsSync(path.join(outDir, enriched.rows[0].evidenceDir)), true, 'reported evidenceDir must resolve to a real directory');
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+test('external output directories fail closed instead of splitting report and evidence links', async () => {
+  const { resolveRunOutDir } = await import('../run.mjs');
+  assert.throws(() => resolveRunOutDir('/tmp/fshine-external-report'), /仓内|out-dir/);
+  assert.throws(() => resolveRunOutDir('../outside-report'), /仓内|out-dir/);
+  const inside = resolveRunOutDir('.runtime/promptfoo-compat');
+  assert.equal(inside, path.join(REPO_ROOT, '.runtime/promptfoo-compat'));
+  const external = `/tmp/fshine-external-${randomUUID()}`;
+  const result = await runProcess(process.execPath, [
+    '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'), '--out-dir', external,
+  ], { cwd: REPO_ROOT });
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /--out-dir 必须位于仓内/);
+});
+
+test('preserved summary matrix carries each row evidenceDir', async () => {
+  const { matrixFromRows } = await import('../run.mjs');
+  const matrix = matrixFromRows([{
+    caseId: 'E01', trial: 2, verdict: 'FAIL', failureCodes: ['FAIL_WRONG_OBJECT'],
+    evidenceDir: 'runs/E01/trial-2/preserved/runs/E01/trial-2',
+  }]);
+  assert.equal(matrix.E01['trial-2'].evidenceDir, 'runs/E01/trial-2/preserved/runs/E01/trial-2');
 });
 
 test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing YAML', async () => {

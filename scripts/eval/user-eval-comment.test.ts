@@ -161,11 +161,11 @@ describe('buildEvalComment：逐用例表全量、不截断', () => {
 });
 
 describe('buildEvalComment：证据目录与日志附录', () => {
-  it('失败/未决样本逐个列出 .runtime/eval-user/runs/<case>/trial-N', () => {
+  it('失败/未决样本逐个列出迁移后的完整证据目录', () => {
     const comment = buildEvalComment({ summary: fixtureSummary(), logTail: [], meta: META });
     for (const [caseId, entries] of Object.entries(CASE_TRIALS)) {
       entries.forEach((entry, index) => {
-        const evidenceDir = `.runtime/eval-user/runs/${caseId}/trial-${index + 1}`;
+        const evidenceDir = `.runtime/eval-user/runs/${caseId}/trial-${index + 1}/preserved/runs/${caseId}/trial-${index + 1}`;
         if (entry.verdict === 'PASS') {
           expect(comment, `PASS 样本不应进入失败证据清单：${evidenceDir}`).not.toContain(evidenceDir);
         } else {
@@ -215,11 +215,11 @@ describe('Promptfoo compatibility-summary 读取', () => {
     const rows = [{
       caseId: 'E01', trial: 2, verdict: 'FAIL', success: false, error: null,
       failureCodes: ['FAIL_WRONG_OBJECT'],
-      evidenceDir: 'runs/E01/trial-2/legacy/runs/E01/trial-2',
+      evidenceDir: 'runs/E01/trial-2/preserved/runs/E01/trial-2',
     }];
     const summary = normalizeCompatibilitySummary({ rows, total: 1 }, 3);
     const comment = buildEvalComment({ summary, meta: META });
-    expect(comment).toContain('`.runtime/eval-user/runs/E01/trial-2/legacy/runs/E01/trial-2/`');
+    expect(comment).toContain('`.runtime/eval-user/runs/E01/trial-2/preserved/runs/E01/trial-2/`');
     expect(comment).toContain('`FAIL_WRONG_OBJECT`');
   });
 

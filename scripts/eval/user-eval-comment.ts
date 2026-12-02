@@ -5,7 +5,7 @@
  * E01–E05 完全不可见，审查者无法核对「通过转失败」。本脚本把评论拆成三块：
  *   1) 逐用例表：从 `summary.matrix` 全量生成，用例一个不少、failureCodes 一个不丢；
  *      trial 列 = matrix 内 trial ∪ `trialsPlanned`，缺记录显示「—（缺失）」而不是省略；
- *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`（旧 summary 回退 `runs/<case>/trial-N`）；
+ *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`（旧 summary 回退迁移后的 `runs/<case>/trial-N/preserved/runs/<case>/trial-N`）；
  *   3) 日志尾部：固定最后 `LOG_TAIL_LINES` 行，只作附录，并明示「完整结果以上表为准」。
  *
  * `summary.json` 缺失/不可解析时**不伪造结果**：写一份明确说「无法生成逐用例表」的
@@ -247,7 +247,7 @@ export function buildEvalComment(input: EvalCommentInput): string {
       const entry = trials[`trial-${number}`]!;
       if (entry.verdict === 'PASS') continue;
       const codes = (entry.failureCodes ?? []).map((code) => `\`${code}\``).join(', ');
-      const evidenceDir = entry.evidenceDir ?? `runs/${caseId}/trial-${number}`;
+      const evidenceDir = entry.evidenceDir ?? `runs/${caseId}/trial-${number}/preserved/runs/${caseId}/trial-${number}`;
       failedTrials.push(
         `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/${evidenceDir}/\``,
       );
