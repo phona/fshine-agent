@@ -113,23 +113,9 @@ export interface UserCase {
   judgeNotes?: string;
 }
 
-import { E01 } from './cases/E01';
-import { E02 } from './cases/E02';
-import { E03 } from './cases/E03';
-import { E04 } from './cases/E04';
-import { E05 } from './cases/E05';
-import { E06 } from './cases/E06';
-import { E07 } from './cases/E07';
-import { E08 } from './cases/E08';
-import { E09 } from './cases/E09';
-import { E10 } from './cases/E10';
-import { E11 } from './cases/E11';
-import { E12 } from './cases/E12';
-import { E13 } from './cases/E13';
-import { E14 } from './cases/E14';
-import { E15 } from './cases/E15';
+import { FIXED_CASES } from '../promptfoo/runner/fixed-cases';
 
-export const ALL_CASES: readonly UserCase[] = [E01, E02, E03, E04, E05, E06, E07, E08, E09, E10, E11, E12, E13, E14, E15];
+export const ALL_CASES: readonly UserCase[] = FIXED_CASES;
 
 /** 规范化用例 id：接受 C01/E01/e01 形态；'all' 返回全部。 */
 export function normalizeCaseId(raw: string): string[] {

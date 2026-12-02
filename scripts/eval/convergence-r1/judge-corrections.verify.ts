@@ -50,16 +50,18 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { judgeTrial, type Judgment } from './judge';
-import { E03 } from './cases/E03';
-import { E04 } from './cases/E04';
-import { E07 } from './cases/E07';
-import { E08 } from './cases/E08';
-import { E09 } from './cases/E09';
-import { E11 } from './cases/E11';
-import { E12 } from './cases/E12';
-import { E13 } from './cases/E13';
-import { E14 } from './cases/E14';
-import { E15 } from './cases/E15';
+import { ALL_CASES } from './cases';
+const caseById = new Map(ALL_CASES.map((entry) => [entry.id, entry]));
+const E03 = caseById.get('E03')!;
+const E04 = caseById.get('E04')!;
+const E07 = caseById.get('E07')!;
+const E08 = caseById.get('E08')!;
+const E09 = caseById.get('E09')!;
+const E11 = caseById.get('E11')!;
+const E12 = caseById.get('E12')!;
+const E13 = caseById.get('E13')!;
+const E14 = caseById.get('E14')!;
+const E15 = caseById.get('E15')!;
 
 const REPO = path.resolve(import.meta.dirname, '../../..');
 // 样本根：缺省本仓 .runtime；FSHINE_EVAL_SAMPLES 可指向多根（`:` 分隔），按序找到即用。

@@ -8,6 +8,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { CASE_FILES, PROMPTFOO_ROOT, readJson } from './paths.mjs';
 import { loadFixedCanary, resolveFixedOracle } from '../runner/fixed.ts';
+import { fixedCaseFromYaml } from '../runner/fixed-cases.ts';
 import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.ts';
 import { resolveFixtureDeclaration } from '../../sim/cases/fixtures.ts';
 
@@ -62,7 +63,8 @@ export function lintCaseCatalog(catalog) {
       if (caseDef.kind === 'fixed') {
         try {
           const binding = resolveFixedOracle(caseDef.oracleId);
-          const source = loadFixedCanary(caseDef.sourceCaseId);
+          const source = fixedCaseFromYaml(caseDef);
+          loadFixedCanary(caseDef.sourceCaseId);
           if (binding.sourceCaseId !== caseDef.sourceCaseId || source.id !== caseDef.sourceCaseId) {
             errors.push(`${label}: oracle/sourceCaseId 绑定不一致`);
           }

@@ -91,11 +91,11 @@ function fixtureEnvelope() {
   return { root, envelope, context, metadata };
 }
 
-test('case catalog lints exactly the three canaries and resolves their bindings', () => {
+test('case catalog lints all fixed cases plus the Sim canary and resolves bindings', () => {
   const catalog = loadCaseCatalog();
   const report = lintCaseCatalog(catalog);
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.deepEqual(catalog.cases.map((entry) => entry.caseId), ['E01', 'E04', 'SIM-FIN-05']);
+  assert.deepEqual(catalog.cases.map((entry) => entry.caseId), [...Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`), 'SIM-FIN-05']);
   assert.deepEqual(report.blockedCaseIds, []);
   assert.equal(loadFixedCanary('E01').turns[0], '帮我查一下 beta 集合里有哪些记录。');
   assert.equal(loadFixedCanary('E04').turns.length, 2);
