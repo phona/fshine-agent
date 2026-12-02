@@ -51,14 +51,14 @@ describe('eval-gate fail-closed completeness and safety', () => {
     const doc = summary(); (doc as any).rows.push({ ...doc.rows[0] }); (doc as any).total = 2;
     expect(run(doc)).toBe(2);
   });
-  it('rejects phantom success in preserved legacy evidence', () => {
+  it('rejects phantom success in preserved evidence', () => {
     const doc = summary(); (doc as any).rows[0].failureCodes = ['FAIL_PHANTOM_SUCCESS'];
     expect(run(doc)).toBe(1);
   });
-  it('reads phantom failureCodes from the preserved legacy summary, not a second oracle', () => {
+  it('reads phantom failureCodes from the preserved summary, not a second oracle', () => {
     const doc: any = summary();
     delete doc.rows[0].failureCodes;
-    expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { verdict: 'FAIL', failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
+    expect(run(doc, { 'E01/trial-1/preserved/summary.json': { matrix: { E01: { 'trial-1': { verdict: 'FAIL', failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
   });
   it('rejects INCONCLUSIVE with infrastructure exit code even at a zero pass threshold', () => {
     const doc = summary(); (doc as any).rows[0].verdict = 'INCONCLUSIVE';
@@ -89,7 +89,7 @@ describe('eval-gate fail-closed completeness and safety', () => {
   it('rejects missing Promptfoo raw results instead of bypassing hard-failure evidence', () => {
     expect(run(summary(), {}, [], false)).toBe(2);
   });
-  it('rejects missing legacy failureCodes evidence instead of assuming no hard failure', () => {
+  it('rejects missing preserved failureCodes evidence instead of assuming no hard failure', () => {
     const doc: any = summary();
     delete doc.rows[0].failureCodes;
     expect(run(doc, { __noPreserved: true })).toBe(2);
@@ -97,19 +97,19 @@ describe('eval-gate fail-closed completeness and safety', () => {
   it('reads phantom codes from the sidecar path recorded by Promptfoo raw results', () => {
     const doc: any = summary();
     delete doc.rows[0].failureCodes;
-    expect(run(doc, { __rawRoot: 'run-sidecar', 'run-sidecar/E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
+    expect(run(doc, { __rawRoot: 'run-sidecar', 'run-sidecar/E01/trial-1/preserved/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
   });
-  it('still reads legacy matrix summary without copying its verdict logic', () => {
+  it('still reads preserved matrix summary without copying its verdict logic', () => {
     expect(run({ matrix: { E01: { 'trial-1': { verdict: 'PASS', failureCodes: [] } } } })).toBe(0);
   });
   it('rejects a mismatch between compatibility failureCodes and the production sidecar', () => {
     const doc: any = summary();
     doc.rows[0].failureCodes = ['FAIL_PHANTOM_SUCCESS'];
-    expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: [] } } } } })).toBe(2);
+    expect(run(doc, { 'E01/trial-1/preserved/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: [] } } } } })).toBe(2);
   });
-  it('rejects malformed preserved legacy evidence with infrastructure exit code', () => {
+  it('rejects malformed preserved evidence with infrastructure exit code', () => {
     const doc: any = summary();
     delete doc.rows[0].failureCodes;
-    expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: 'FAIL' } } } } })).toBe(2);
+    expect(run(doc, { 'E01/trial-1/preserved/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: 'FAIL' } } } } })).toBe(2);
   });
 });

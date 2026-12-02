@@ -95,13 +95,13 @@ for (const caseId of cases) {
     }
     if (entry.verdict === 'INCONCLUSIVE' || entry.error != null) inconclusive = true;
     if (entry.verdict === 'PASS' && entry.success === false) assertionFailure = true;
-    // 原 fixed runner 的 summary 保留 failureCodes；Promptfoo 轨从保留的 legacy
+    // 原 fixed runner 的 summary 保留 failureCodes；Promptfoo 轨从保留的 preserved
     // summary 读取，不复制失败码表、不根据回复文本重新判负。
     const envelope = evidenceByTrial.get(`${caseId}/${trial}`);
     if (Array.isArray(doc.rows) && envelope === undefined) { console.error(`Promptfoo 原始结果缺 ${caseId}/${trial}`); process.exit(2); }
     const sidecar = envelope === undefined ? path.join(args.evidenceRoot, caseId, trial)
       : path.dirname(path.isAbsolute(envelope) ? envelope : path.resolve(envelope));
-    const preservedSummaryPath = path.join(sidecar, 'legacy', 'summary.json');
+    const preservedSummaryPath = path.join(sidecar, 'preserved', 'summary.json');
     let preservedSummary;
     try { preservedSummary = existsSync(preservedSummaryPath) ? JSON.parse(readFileSync(preservedSummaryPath, 'utf8')) : null; }
     catch (error) { console.error(`无法读取 ${preservedSummaryPath}：${error.message}`); process.exit(2); }

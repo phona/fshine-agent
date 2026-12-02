@@ -99,7 +99,7 @@ export async function runExplorationCase(request: ExplorationRunRequest): Promis
   const sourceCase = context.entries.find((entry) => entry.caseId === caseDef.caseId)?.definition;
   if (sourceCase === undefined) throw new Error(`探索套件缺少 caseId：${caseDef.caseId}`);
   mkdirSync(sidecarDir, { recursive: true });
-  const evidenceOut = path.join(sidecarDir, 'legacy');
+  const evidenceOut = path.join(sidecarDir, 'preserved');
   const trialDir = path.join(evidenceOut, 'runs', sourceCase.id, `trial-${trial}`);
   const required = [
     'inputs.json', 'audit.jsonl', 'audit.index.json', 'executions.json', 'toolcalls.jsonl',

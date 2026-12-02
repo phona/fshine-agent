@@ -14,9 +14,9 @@ export interface PreservedTrialSummaryInput {
  * The gate and PR comment read these judge-produced codes; they never re-judge text.
  */
 export function writePreservedTrialSummary(sidecarDir: string, input: PreservedTrialSummaryInput): string {
-  const legacyDir = path.join(sidecarDir, 'legacy');
-  mkdirSync(legacyDir, { recursive: true });
-  const summaryPath = path.join(legacyDir, 'summary.json');
+  const preservedDir = path.join(sidecarDir, 'preserved');
+  mkdirSync(preservedDir, { recursive: true });
+  const summaryPath = path.join(preservedDir, 'summary.json');
   const summary = {
     schemaVersion: 1,
     matrix: {

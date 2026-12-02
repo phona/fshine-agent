@@ -69,7 +69,7 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     throw new Error(`SimCase ${caseDef.caseId} 已登记为不可跑（enabled:false/blocked），拒绝执行`);
   }
   mkdirSync(sidecarDir, { recursive: true });
-  const evidenceOut = path.join(sidecarDir, 'legacy');
+  const evidenceOut = path.join(sidecarDir, 'preserved');
   let oracle: SimOracle | undefined;
   let fixture: SimFixtureDeclaration | undefined;
   let sourceCase: SimCase | undefined;
@@ -152,15 +152,36 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     exhaustedBy: result.exhaustedBy,
   };
   if (summary !== undefined) {
-    writeFileSync(path.join(evidenceDir!, 'sim-summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+    try {
+      writeFileSync(path.join(evidenceDir!, 'sim-summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+    } catch (error) {
+      runtimeError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  if (result !== undefined && summary !== undefined) {
+    // Keep the complete oracle detail in the sidecar's oracle.json; metadata only
+    // carries the envelope hash and summary produced by the provider.
+    try {
+      writeFileSync(path.join(sidecarDir, 'oracle-summary.json'), `${JSON.stringify({
+        oracleId: result.oracle?.id ?? null,
+        terminal: result.terminal,
+        pass: result.pass,
+        effectiveSample: summary.effectiveSample,
+        checks: result.oracle?.verdict.detail['checks'] ?? null,
+      }, null, 2)}\n`, 'utf8');
+    } catch (error) {
+      runtimeError = error instanceof Error ? error : new Error(String(error));
+    }
   }
   const required = [
     'trial.json', 'messages.jsonl', 'replies.jsonl', 'accounting.json', 'injection.json',
     'oracle.json', 'skills.json', 'sim-summary.json', 'manifest.json',
   ];
   const evidenceComplete = evidenceDir !== undefined && required.every((name) => fileExists(path.join(evidenceDir, name)));
-  const verdict = result === undefined ? 'INCONCLUSIVE' : verdictOf(result);
-  const oracleVerdict = result === undefined ? 'INCONCLUSIVE' : oracleVerdictOf(result);
+  const rawVerdict = result === undefined ? 'INCONCLUSIVE' : verdictOf(result);
+  const verdict: ResultEnvelope['verdict'] = runtimeError !== null || !evidenceComplete ? 'INCONCLUSIVE' : rawVerdict;
+  const rawOracleVerdict = result === undefined ? 'INCONCLUSIVE' : oracleVerdictOf(result);
+  const oracleVerdict: ResultEnvelope['oracleVerdict'] = runtimeError !== null || !evidenceComplete ? 'INCONCLUSIVE' : rawOracleVerdict;
   const protocolValid = result !== undefined
     && result.terminal !== null
     && result.terminal !== 'contaminated'
@@ -168,8 +189,11 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     && result.contamination === null;
   const error: ResultEnvelope['error'] = verdict === 'INCONCLUSIVE'
     ? {
-        code: runtimeError === null ? 'SIM_RUN_INCONCLUSIVE' : 'SIM_RUN_ERROR',
-        message: runtimeError?.message ?? result?.error ?? `SimCase 未产出可判结论（terminal=${String(result?.terminal)}）`,
+        code: runtimeError !== null
+          ? 'SIM_RUN_ERROR'
+          : !evidenceComplete ? 'SIM_EVIDENCE_INCOMPLETE' : 'SIM_RUN_INCONCLUSIVE',
+        message: runtimeError?.message
+          ?? (!evidenceComplete ? 'SimCase 证据不完整，不得计成功' : result?.error ?? `SimCase 未产出可判结论（terminal=${String(result?.terminal)}）`),
       }
     : null;
 
@@ -194,16 +218,5 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
     evidence: { root: '', envelope: '', manifestSha256: '', files: [] },
     error,
   };
-  if (result !== undefined && summary !== undefined) {
-    // Keep the complete oracle detail in the sidecar's oracle.json; metadata only
-    // carries the envelope hash and summary produced by the provider.
-    writeFileSync(path.join(sidecarDir, 'oracle-summary.json'), `${JSON.stringify({
-      oracleId: result.oracle?.id ?? null,
-      terminal: result.terminal,
-      pass: result.pass,
-      effectiveSample: summary.effectiveSample,
-      checks: result.oracle?.verdict.detail['checks'] ?? null,
-    }, null, 2)}\n`, 'utf8');
-  }
   return writeEnvelopeSidecar(sidecarDir, envelope);
 }

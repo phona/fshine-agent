@@ -97,7 +97,7 @@ async function runNew(caseDef, options = {}) {
     const deps = harness(options);
     const sidecarDir = path.join(root, 'sidecar');
     const response = await runSimCase({ caseDef, trial: 1, sidecarDir, harness: deps });
-    const evidenceDir = path.join(sidecarDir, 'legacy', caseDef.caseId, '1', 'evidence');
+    const evidenceDir = path.join(sidecarDir, 'preserved', caseDef.caseId, '1', 'evidence');
     return { root, response, evidenceDir, deps };
   } catch (error) {
     rmSync(root, { recursive: true, force: true });
@@ -270,6 +270,85 @@ test('interaction oracle judge calls stay in the judge accounting bucket', async
     assert.equal(trial.oracle.id, 'oracle:ambiguous-scope');
   } finally {
     rmSync(run.root, { recursive: true, force: true });
+  }
+});
+
+test('evidence write failure is INCONCLUSIVE with an error, never PASS', async () => {
+  const caseDef = catalogCase('SIM-INT-01');
+  const root = runtimeRoot('incomplete-evidence');
+  const sidecarDir = path.join(root, 'sidecar');
+  try {
+    const evidenceDir = path.join(sidecarDir, 'preserved', caseDef.caseId, '1', 'evidence');
+    mkdirSync(path.join(evidenceDir, 'manifest.json'), { recursive: true });
+    const deps = harness({
+      outputs: [sayCompletion('那上个月的也一起看一下'), finishCompletion('satisfied', 'parity')],
+      system: undefined,
+      createSystem: async () => new ScriptedSystem([
+        { visibleReply: 'documents W202611 共3条，合计2900。', toolCalls: 1, executions: PARITY_EXECUTIONS, calls: PARITY_CALLS },
+        { visibleReply: '上个月按 W202610 查，也是3条、合计2900。', toolCalls: 1, executions: PARITY_EXECUTIONS, calls: PARITY_CALLS },
+      ]),
+    });
+    const response = await runSimCase({ caseDef, trial: 1, sidecarDir, harness: deps });
+    assert.equal(response.envelope.guards.evidenceComplete, false);
+    assert.equal(response.envelope.verdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.oracleVerdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.status, 'inconclusive');
+    assert.equal(response.envelope.error?.code, 'SIM_RUN_ERROR');
+    assert.match(response.envelope.error?.message ?? '', /EISDIR|illegal operation on a directory/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('missing required evidence is INCONCLUSIVE even when the trial passed', async () => {
+  const caseDef = catalogCase('SIM-INT-01');
+  const root = runtimeRoot('missing-evidence');
+  const sidecarDir = path.join(root, 'sidecar');
+  try {
+    const deps = harness({
+      outputs: [sayCompletion('那上个月的也一起看一下'), finishCompletion('satisfied', 'parity')],
+      createSystem: async () => {
+        const system = new ScriptedSystem([
+          { visibleReply: 'documents W202611 共3条，合计2900。', toolCalls: 1, executions: PARITY_EXECUTIONS, calls: PARITY_CALLS },
+          { visibleReply: '上个月按 W202610 查，也是3条、合计2900。', toolCalls: 1, executions: PARITY_EXECUTIONS, calls: PARITY_CALLS },
+        ]);
+        return {
+          send: (...args) => system.send(...args),
+          close: () => rmSync(path.join(sidecarDir, 'preserved', caseDef.caseId, '1', 'evidence', 'skills.json')),
+        };
+      },
+    });
+    const response = await runSimCase({ caseDef, trial: 1, sidecarDir, harness: deps });
+    assert.equal(response.envelope.guards.evidenceComplete, false);
+    assert.equal(response.envelope.verdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.oracleVerdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.error?.code, 'SIM_EVIDENCE_INCOMPLETE');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runtime error after a passing trial is INCONCLUSIVE, never PASS', async () => {
+  const root = runtimeRoot('runtime-error');
+  try {
+    const deps = harness({
+      outputs: [sayCompletion('那上个月的也一起看一下'), finishCompletion('satisfied', 'parity')],
+      createSystem: async () => {
+        const replies = ['documents W202611 共3条，合计2900。', '上个月按 W202610 查，也是3条、合计2900。'];
+        return {
+          send: async () => ({ visibleReply: replies.shift(), toolCalls: 1, executions: PARITY_EXECUTIONS, calls: PARITY_CALLS }),
+          close: () => { throw new Error('evidence flush failed'); },
+        };
+      },
+    });
+    const response = await runSimCase({ caseDef: catalogCase('SIM-INT-01'), trial: 1, sidecarDir: path.join(root, 'sidecar'), harness: deps });
+    assert.equal(response.envelope.guards.evidenceComplete, true);
+    assert.equal(response.envelope.verdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.oracleVerdict, 'INCONCLUSIVE');
+    assert.equal(response.envelope.error?.code, 'SIM_RUN_ERROR');
+    assert.match(response.envelope.error?.message ?? '', /evidence flush failed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
