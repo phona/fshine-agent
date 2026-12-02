@@ -103,6 +103,32 @@ describe('fixed YAML migration', () => {
     expect(JSON.parse(readFileSync(path.join(dir, 'trial', 'meta.json'), 'utf8')).turns).toHaveLength(2);
   });
 
+  it('passes the trial abort signal into the active session send', async () => {
+    const dir = tempDir();
+    const auditPath = path.join(dir, 'source-audit.jsonl');
+    writeFileSync(auditPath, '');
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const assemble = (async () => ({
+      auditPath,
+      session: {
+        send: async (_text: string, signal?: AbortSignal) => {
+          seenSignal = signal;
+          controller.abort();
+          signal?.throwIfAborted();
+          return { reply: 'must not finish', taskIds: [] };
+        },
+        transcript: () => [],
+      },
+      taskRegistry: { list: () => [] },
+      close: () => {},
+    })) as unknown as NonNullable<Parameters<typeof runTrial>[0]['assemble']>;
+    process.env['LLM_API_KEY'] = 'test-only-not-a-real-key';
+    await runTrial({ caseDef: ALL_CASES[0]!, trial: 1, trialDir: path.join(dir, 'trial'), runId: 'test', frozen: { criteriaText: '', casesText: '', criteriaSha256: 'x', casesSha256: 'y' }, signal: controller.signal, assemble });
+    expect(seenSignal).toBe(controller.signal);
+    expect(JSON.parse(readFileSync(path.join(dir, 'trial', 'trial-error.json'), 'utf8')).error).toMatch(/abort|取消/i);
+  });
+
   it('missing evidence is INCONCLUSIVE and never successful', async () => {
     const dir = tempDir();
     delete process.env['LLM_API_KEY'];
@@ -111,6 +137,9 @@ describe('fixed YAML migration', () => {
     expect(envelope.oracleVerdict).toBe('INCONCLUSIVE');
     expect(envelope.guards.evidenceComplete).toBe(false);
     expect(envelope.error?.message).toContain('证据不完整');
+    const preserved = JSON.parse(readFileSync(path.join(dir, 'legacy', 'summary.json'), 'utf8'));
+    expect(preserved.matrix.E01['trial-1'].verdict).toBe('INCONCLUSIVE');
+    expect(Array.isArray(preserved.matrix.E01['trial-1'].failureCodes)).toBe(true);
   });
 
   it('keeps leak and shape as independent guards', () => {

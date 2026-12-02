@@ -16,6 +16,7 @@ import { runTrial, type FrozenRun, type TrialLeakReport, type TrialShapeReport }
 import { resolveFixtureDeclaration } from '../../sim/cases/fixtures';
 import { FIXED_CASES, fixedCaseFromYaml, type FixedCatalogEntry } from './fixed-cases';
 import { resolveFixedOracle } from './fixed-oracles';
+import { writePreservedTrialSummary } from '../reports/preserved-summary';
 
 export { FIXED_ORACLES, resolveFixedOracle } from './fixed-oracles';
 export { loadFixedCanary } from './fixed-cases';
@@ -79,6 +80,7 @@ export async function runFixedCase(request: FixedRunRequest): Promise<SidecarRes
       trialDir,
       runId: path.basename(sidecarDir),
       frozen,
+      signal,
     }));
     if (aborted(signal)) throw new Error('fixed run 已中止');
   } catch (error) {
@@ -129,6 +131,13 @@ export async function runFixedCase(request: FixedRunRequest): Promise<SidecarRes
     evidence: { root: '', envelope: '', manifestSha256: '', files: [] },
     error: verdict === 'INCONCLUSIVE' ? { code: infraError === undefined ? 'FIXED_INCONCLUSIVE' : 'FIXED_RUN_INCONCLUSIVE', message: reasons.join('; ') } : null,
   };
+  writePreservedTrialSummary(sidecarDir, {
+    caseId: caseDef.caseId,
+    trial,
+    verdict: oracleVerdict,
+    failureCodes: judgment?.deterministic.failureCodes ?? [],
+    leakFailureCodes: leak?.failureCodes ?? [],
+  });
   return writeEnvelopeSidecar(sidecarDir, envelope);
 }
 

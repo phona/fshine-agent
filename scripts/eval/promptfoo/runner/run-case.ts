@@ -2,11 +2,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_OUTPUT_ROOT, assertInsideRoot, writeEnvelopeSidecar, type ResultEnvelope, type SidecarResult } from '../lib/paths.mjs';
+import { REPO_ROOT, assertInsideRoot, writeEnvelopeSidecar, type ResultEnvelope, type SidecarResult } from '../lib/paths.mjs';
 import { runFixedCase, type FixedCaseDefinition } from './fixed';
 import { runSimCase, type SimCaseDefinition } from './sim';
+import { runExplorationCase, type ExplorationCatalogEntry } from './exploration';
 
-export type CaseDefinition = FixedCaseDefinition | SimCaseDefinition;
+export type CaseDefinition = FixedCaseDefinition | SimCaseDefinition | ExplorationCatalogEntry;
 
 export interface RunCaseRequest {
   readonly caseDef: CaseDefinition;
@@ -46,11 +47,12 @@ function blockedResult(request: RunCaseRequest): SidecarResult {
 
 export async function runCase(request: RunCaseRequest): Promise<SidecarResult> {
   const { caseDef, trial, sidecarDir } = request;
-  assertInsideRoot(DEFAULT_OUTPUT_ROOT, sidecarDir, 'Promptfoo sidecar');
+  assertInsideRoot(REPO_ROOT, sidecarDir, 'Promptfoo sidecar');
   if (!Number.isSafeInteger(trial) || trial < 1) throw new Error(`trial 必须是正整数：${String(trial)}`);
   if (caseDef.blocked !== null && caseDef.blocked !== undefined) return blockedResult(request);
   if (caseDef.kind === 'fixed') return runFixedCase({ ...request, caseDef });
   if (caseDef.kind === 'sim') return runSimCase({ ...request, caseDef });
+  if (caseDef.kind === 'exploration') return runExplorationCase({ ...request, caseDef });
   throw new Error('未知 case kind');
 }
 

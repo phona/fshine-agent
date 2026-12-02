@@ -211,6 +211,18 @@ describe('Promptfoo compatibility-summary 读取', () => {
     expect(comment).toContain('E01/trial-2/');
   });
 
+  it('uses each compatibility row evidenceDir when the sidecar lives under the report artifact', () => {
+    const rows = [{
+      caseId: 'E01', trial: 2, verdict: 'FAIL', success: false, error: null,
+      failureCodes: ['FAIL_WRONG_OBJECT'],
+      evidenceDir: 'runs/E01/trial-2/legacy/runs/E01/trial-2',
+    }];
+    const summary = normalizeCompatibilitySummary({ rows, total: 1 }, 3);
+    const comment = buildEvalComment({ summary, meta: META });
+    expect(comment).toContain('`.runtime/eval-user/runs/E01/trial-2/legacy/runs/E01/trial-2/`');
+    expect(comment).toContain('`FAIL_WRONG_OBJECT`');
+  });
+
   it('拒绝坏形状、重复 trial 和 total 不一致，不静默丢样本', () => {
     expect(() => normalizeCompatibilitySummary({ rows: [], total: 1 })).toThrow();
     expect(() => normalizeCompatibilitySummary({ rows: [

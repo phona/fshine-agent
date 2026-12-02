@@ -14,9 +14,10 @@
 - 一个 Promptfoo test 结果（repeat 展开后的每一行）= 一个 case×trial；默认 trial 为 `context.repeatIndex + 1`，旧 `--trial N` 通过运行期 `trialOffset` 适配。
 - 不使用 `_conversation`。每个 case×trial 都是独立子进程与独立 sidecar。
 - test metadata 只使用 `fshineCase` 命名空间；response metadata 只使用 `fshineResult` 命名空间。
-- 完整证据落仓内 `.runtime/promptfoo/<run>/<case>/trial-<n>/`；response metadata 只放摘要、文件数与哈希。
+- 完整证据落仓内 `--out-dir`（缺省 `.runtime/promptfoo/<run>/`）下的 `runs/<case>/trial-<n>/`；response metadata 只放摘要、文件数与哈希。
+- `--out-dir` 同时是 workflow artifact 根；逐样本证据不会掉到兄弟目录。
 - `assertions/fshine-case.mjs` 只校验 envelope、verdict、guards 与证据完整性/哈希，不判断回复语义、不重算 Oracle。
-- 主 CI 不安装 Promptfoo；真实模型 eval workflow 才在根 `npm ci` 后安装本子项目依赖。
+- 主 CI 不安装 Promptfoo；真实模型 eval workflow 在根 `npm ci` 后安装本子项目依赖，并先跑 `lint` 与确定性 `test`，再启动付费模型运行。
 
 ## 安装
 
@@ -46,6 +47,9 @@ npm run eval:sim -- --list
 npm run eval:user -- --cases E01,E04 --trials 2 --concurrency 1
 npm run eval:user -- --case C01 --trial 3 --out-dir .runtime/eval-r1
 npm run eval:sim -- --case SIM-FIN-05 --max-concurrency 2
+
+# 旧探索套件入口（仍由 Promptfoo provider 执行）
+npm run eval:user -- --suite scripts/eval/exploration/e05-adjacent --trials 1
 ```
 
 根 `eval:user` / `eval:sim` 都实际路由到本目录的 `FshineProvider`。未给 `--trials` / `--trial` 时沿用 YAML 的 `trials`；运行期覆盖只修改 Promptfoo test metadata，不改 YAML 声明语义。
@@ -57,8 +61,8 @@ npm run eval:sim -- --case SIM-FIN-05 --max-concurrency 2
 - `promptfoo-results.json`：Promptfoo 原始结果（全样本保留）。
 - `compatibility-summary.json`：逐 case×trial 摘要，不筛绿。
 - fixed 运行同时保留旧 `manifest.json`、`criteria/criteria.json`、`criteria/cases.json` 与 `summary.json` 形状，便于既有锁校验/报告工具继续读取。
-- `.runtime/promptfoo/<run>/.../envelope.json`：结果 envelope 与证据清单。
-- 同目录下 `legacy/`：现有 runner 产出的完整审计、回复、transcript、judgment/oracle 等证据。
+- `.runtime/promptfoo/<run>/.../envelope.json`：结果 envelope 与证据清单；显式 `--out-dir` 时位于该报告根下。
+- 同目录下 `legacy/`：现有 runner 产出的完整审计、回复、transcript、judgment/oracle 等证据；fixed/exploration 另写 `legacy/summary.json` 保留原 `failureCodes` 形状。
 
 退出码：`0` 全 PASS；`1` 有 FAIL/BLOCKED/assertion 失败；`2` infra、INCONCLUSIVE 或 lint/配置失败。
 

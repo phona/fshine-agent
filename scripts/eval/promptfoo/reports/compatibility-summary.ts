@@ -3,9 +3,14 @@ export type CompatibilityVerdict = 'PASS' | 'FAIL' | 'INCONCLUSIVE' | 'BLOCKED';
 export interface CompatibilityRow {
   readonly caseId: string;
   readonly trial: number;
+  readonly kind?: string;
   readonly verdict: CompatibilityVerdict;
   readonly success: boolean;
   readonly error: string | null;
+  /** Original judge-produced codes, copied from the preserved sidecar summary. */
+  readonly failureCodes?: readonly string[];
+  /** Artifact-relative directory containing this trial's complete evidence. */
+  readonly evidenceDir?: string;
 }
 
 export interface CaseCompatibilityCounts {
@@ -71,6 +76,7 @@ export function buildCompatibilitySummary(evaluation: { readonly results?: reado
     return {
       caseId: String(metadata?.['caseId'] ?? testCase?.['caseId'] ?? result.caseId ?? 'UNKNOWN'),
       trial: Number(metadata?.['trial'] ?? ((Number(result.repeatIndex) || 0) + 1)),
+      ...(typeof metadata?.['kind'] === 'string' ? { kind: metadata['kind'] } : {}),
       verdict,
       success: result.success === true,
       error,

@@ -273,6 +273,31 @@ test('interaction oracle judge calls stay in the judge accounting bucket', async
   }
 });
 
+test('active Sim system calls receive the trial abort signal', async () => {
+  const root = runtimeRoot('abort');
+  const controller = new AbortController();
+  let seenSignal;
+  try {
+    await assert.rejects(runSimTrial(loadSimCanary('SIM-FIN-01'), 1, {
+      outRoot: root,
+      oracle: resolveSimOracle('oracle:finance-ar-missing-data'),
+      simulator: new ScriptedSimulator([finishCompletion('satisfied', 'must not continue')]),
+      signal: controller.signal,
+      createSystem: async () => ({
+        async send(_text, ctx) {
+          seenSignal = ctx.signal;
+          controller.abort();
+          ctx.signal?.throwIfAborted();
+          return { visibleReply: 'must not continue' };
+        },
+      }),
+    }), /abort|取消/i);
+    assert.equal(seenSignal, controller.signal);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Promptfoo first phase stays serial with cache off and no retry/fail-fast options', () => {
   const source = readFileSync(path.join(PROMPTFOO_ROOT, 'run.mjs'), 'utf8');
   assert.match(source, /maxConcurrency:\s*1/);

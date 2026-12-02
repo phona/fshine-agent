@@ -16,13 +16,14 @@ export function trialFromContext(context = {}) {
   return repeatIndex + trialOffset + 1;
 }
 
-export function buildProviderRequest({ caseDef, trial, runId }) {
+export function buildProviderRequest({ caseDef, trial, runId, outRoot }) {
   if (typeof caseDef?.caseId !== 'string' || typeof caseDef?.kind !== 'string') {
     throw new Error('test metadata 缺少 fshineCase.caseId/kind');
   }
   const safeRunId = typeof runId === 'string' && runId.trim() !== '' ? runId : randomUUID();
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(safeRunId)) throw new Error(`runId 含非法字符：${safeRunId}`);
-  const sidecarDir = caseTrialDir(path.join(DEFAULT_OUTPUT_ROOT, safeRunId), caseDef.caseId, trial);
+  const sidecarRoot = outRoot ?? path.join(DEFAULT_OUTPUT_ROOT, safeRunId);
+  const sidecarDir = caseTrialDir(path.resolve(REPO_ROOT, sidecarRoot), caseDef.caseId, trial);
   return { caseDef, trial, sidecarDir };
 }
 
@@ -85,6 +86,7 @@ export default class FshineProvider {
         caseDef,
         trial: trialFromContext(context),
         runId: process.env.FSHINE_PROMPTFOO_RUN_ID,
+        outRoot: process.env.FSHINE_PROMPTFOO_SIDECAR_ROOT,
       });
     } catch (error) {
       return errorResponse(error instanceof Error ? error.message : String(error), 'INVALID_TEST_METADATA');

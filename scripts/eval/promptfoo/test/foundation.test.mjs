@@ -101,6 +101,11 @@ test('case catalog lints all fixed and migrated Sim cases and resolves bindings'
     'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
     'SIM-INT-01', 'SIM-INT-02', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04',
   ]);
+  assert.deepEqual(
+    catalog.cases.filter((entry) => entry.kind === 'fixed').map((entry) => entry.trials),
+    Array.from({ length: 15 }, () => 3),
+    'fixed YAML must preserve the 15×3 sample contract',
+  );
   assert.deepEqual(report.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
   assert.equal(loadFixedCanary('E01').turns[0], '帮我查一下 beta 集合里有哪些记录。');
   assert.equal(loadFixedCanary('E04').turns.length, 2);
@@ -152,6 +157,14 @@ test('provider derives trial from repeatIndex and never uses _conversation', () 
   });
   assert.equal(request.trial, 3);
   assert.match(request.sidecarDir, /E01/);
+  const reportRuns = path.join(REPO_ROOT, '.runtime', 'promptfoo', 'report', 'runs');
+  const reportRequest = buildProviderRequest({
+    caseDef: { caseId: 'E01', kind: 'fixed', oracleId: 'oracle:convergence-r1:E01', fixtureId: 'dummy-platform:default' },
+    trial: 3,
+    runId: 'run-test',
+    outRoot: reportRuns,
+  });
+  assert.equal(reportRequest.sidecarDir, path.join(reportRuns, 'E01', 'trial-3'));
   const providerSource = readFileSync(path.join(PROMPTFOO_ROOT, 'provider/fshine-provider.mjs'), 'utf8');
   const childSource = readFileSync(path.join(PROMPTFOO_ROOT, 'lib/child-process.mjs'), 'utf8');
   assert.doesNotMatch(providerSource, /_conversation/);
@@ -194,6 +207,27 @@ test('async child process propagates abortSignal', async () => {
   }
 });
 
+test('abort waits for the active child to handle SIGTERM and exit', async () => {
+  mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+  const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-abort-'));
+  const marker = path.join(root, 'terminated.txt');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 100);
+  try {
+    await assert.rejects(runProcess(process.execPath, ['-e', `
+      process.on('SIGTERM', () => {
+        require('node:fs').writeFileSync(process.argv[1], 'stopped');
+        process.exit(0);
+      });
+      setInterval(() => {}, 1000);
+    `, marker], { signal: controller.signal }), (error) => error?.code === 'ABORTED');
+    assert.equal(readFileSync(marker, 'utf8'), 'stopped');
+  } finally {
+    clearTimeout(timer);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('compatibility summary keeps every case×trial row', () => {
   const summary = buildCompatibilitySummary({
     results: [
@@ -209,6 +243,28 @@ test('compatibility summary keeps every case×trial row', () => {
   assert.equal(summary.inconclusive, 1);
   assert.equal(summary.assertionFailures, 1);
   assert.equal(summary.rows.length, 4);
+});
+
+test('compatibility rows carry production sidecar failureCodes and artifact-relative evidence paths', async () => {
+  const { attachCompatibilityEvidence } = await import('../run.mjs');
+  mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+  const outDir = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-compat-'));
+  try {
+    const sidecar = path.join(outDir, 'runs', 'E01', 'trial-1');
+    mkdirSync(path.join(sidecar, 'legacy'), { recursive: true });
+    writeFileSync(path.join(sidecar, 'legacy', 'summary.json'), JSON.stringify({
+      matrix: { E01: { 'trial-1': { verdict: 'FAIL', failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } },
+    }));
+    const summary = buildCompatibilitySummary({ results: [{
+      success: false, repeatIndex: 0,
+      metadata: { fshineResult: { caseId: 'E01', trial: 1, verdict: 'FAIL' } },
+    }] });
+    const enriched = await attachCompatibilityEvidence(summary, outDir, new Map([['E01', { kind: 'fixed' }]]));
+    assert.deepEqual(enriched.rows[0].failureCodes, ['FAIL_PHANTOM_SUCCESS']);
+    assert.equal(enriched.rows[0].evidenceDir, 'runs/E01/trial-1/legacy/runs/E01/trial-1');
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing YAML', async () => {
@@ -231,6 +287,24 @@ test('legacy CLI aliases and trial overrides adapt to Promptfoo without changing
   const singleTest = buildTests([catalog.cases[0]], single)[0];
   assert.equal(singleTest.options.repeat, 1);
   assert.equal(singleTest.metadata.fshineCase.trialOffset, 2);
+});
+
+test('legacy --suite <dir> remains a Promptfoo-routed compatibility entry', async () => {
+  const { parseArgs } = await import('../run.mjs');
+  const args = parseArgs(['--suite', 'scripts/eval/exploration/e05-adjacent', '--case', 'X01', '--trials', '1']);
+  assert.equal(args.suite, 'scripts/eval/exploration/e05-adjacent');
+  assert.deepEqual(args.caseIds, ['X01']);
+  assert.equal(args.trials, 1);
+});
+
+test('exploration suite loader validates its lock and projects Promptfoo case metadata', async () => {
+  const { loadExplorationContext } = await import('../runner/exploration.ts');
+  const context = await loadExplorationContext(path.join(REPO_ROOT, 'scripts/eval/exploration/e05-adjacent'));
+  assert.deepEqual(context.entries.map((entry) => entry.caseId), ['X01', 'X02', 'X03', 'X04', 'X05', 'X06', 'X07', 'X08']);
+  assert.ok(context.entries.every((entry) => entry.kind === 'exploration' && entry.suiteId === 'e05-adjacent'));
+  const lock = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/eval/exploration/e05-adjacent/criteria.lock'), 'utf8'));
+  assert.equal(context.frozen.criteriaSha256, lock.criteriaSha256);
+  assert.equal(context.frozen.casesSha256, lock.casesSha256);
 });
 
 test('legacy Sim case modules are YAML projections rather than a second case catalog', async () => {

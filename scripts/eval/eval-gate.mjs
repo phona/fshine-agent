@@ -105,12 +105,17 @@ for (const caseId of cases) {
     let preservedSummary;
     try { preservedSummary = existsSync(preservedSummaryPath) ? JSON.parse(readFileSync(preservedSummaryPath, 'utf8')) : null; }
     catch (error) { console.error(`无法读取 ${preservedSummaryPath}：${error.message}`); process.exit(2); }
-    const rawCodes = entry.failureCodes ?? preservedSummary?.matrix?.[caseId]?.[trial]?.failureCodes;
-    if (Array.isArray(doc.rows) && ['PASS', 'FAIL'].includes(entry.verdict) && rawCodes === undefined) {
-      console.error(`${caseId}/${trial} 缺原判据 failureCodes（${preservedSummaryPath}）`); process.exit(2);
+    const sidecarCodes = preservedSummary?.matrix?.[caseId]?.[trial]?.failureCodes;
+    if (Array.isArray(doc.rows) && ['PASS', 'FAIL'].includes(entry.verdict) && sidecarCodes === undefined) {
+      console.error(`${caseId}/${trial} 缺生产 sidecar failureCodes（${preservedSummaryPath}）`); process.exit(2);
     }
-    const codes = rawCodes ?? [];
-    if (!Array.isArray(codes) || codes.some((code) => typeof code !== 'string')) { console.error(`${preservedSummaryPath} failureCodes 形状非法`); process.exit(2); }
+    if (entry.failureCodes !== undefined && sidecarCodes !== undefined
+      && JSON.stringify(entry.failureCodes) !== JSON.stringify(sidecarCodes)) {
+      console.error(`${caseId}/${trial} compatibility failureCodes 与生产 sidecar 不一致`); process.exit(2);
+    }
+    const rawCodes = entry.failureCodes ?? sidecarCodes;
+    if (!Array.isArray(rawCodes) || rawCodes.some((code) => typeof code !== 'string')) { console.error(`${preservedSummaryPath} failureCodes 形状非法`); process.exit(2); }
+    const codes = rawCodes;
     for (const code of codes) if (HARD_FAIL_CODES.includes(code)) hardHits.push(`${caseId}/${trial}:${code}`);
     if (entry.verdict === 'PASS') pass += 1;
   }

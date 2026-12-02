@@ -1081,7 +1081,7 @@ export interface Session {
   readonly sessionId: string;
   /** 本回合后 Main 转录快照（Pi 原生转录即状态；当前只存内存）。 */
   transcript(): readonly DriverMessage[];
-  send(text: string): Promise<TurnResult>;
+  send(text: string, signal?: AbortSignal): Promise<TurnResult>;
   /**
    * 唤醒入口（会话状态变化 → 模型把话带给用户）：把一条宿主事实交给 Main 驱动——
    * 会话空闲时触发一个模型回合并取回它产出的正文；会话忙时事实入队、由当前回合负责。
@@ -2782,6 +2782,7 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
     taskIds: string[],
     /** 主动推送抑制收集器（快活失败/等补充：失败原因本回合已交给模型）。 */
     pushSuppressedTaskIds: string[],
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const request = taskText.trim();
     if (request === '') throw new Error('task_run 缺少 task：请写清要办什么。');
@@ -2981,6 +2982,7 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
           runJsMemo: workerRunJsMemo,
         }),
         deadline: workerDeadline,
+        signal,
         onRuntimeEvent: (event) => noteRuntimeEvent(workerWindow, event),
       });
       // 出现过「无法证明绑定 / 结果未知」：不判成功、不判确认失败，交还待核对。
@@ -3045,8 +3047,10 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
     }
   }
 
-  async function send(text: string): Promise<TurnResult> {
+  async function send(text: string, signal?: AbortSignal): Promise<TurnResult> {
+    signal?.throwIfAborted();
     const foregroundPermit = await acquireForegroundPermit();
+    signal?.throwIfAborted();
     /**
      * 本回合取走的待注入事实（带回退口者）：注入器是 take 即出队，事实一旦取走就只剩这一份。
      * **注入核销（2026-11-19）= 机械判据**：本回合产出的用户可见文本非空才算「说给用户听了」；
@@ -3164,7 +3168,7 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
               window: mainWindow,
               operation: TASK_RUN_TOOL,
               executeThrows: 'propagate',
-              execute: async () => ({ status: 'completed', data: await delegate(task, args.inputFiles, foregroundPermit, turnFiles, taskIds, pushSuppressedTaskIds) }),
+              execute: async () => ({ status: 'completed', data: await delegate(task, args.inputFiles, foregroundPermit, turnFiles, taskIds, pushSuppressedTaskIds, signal) }),
             });
             if (run.unresolved) {
               return {
@@ -3277,6 +3281,7 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
           throw new Error(`Main 工具面之外的调用：${tool}`);
         },
         deadline: currentTurnDeadline,
+        signal,
         onRuntimeEvent: (event) => noteRuntimeEvent(mainWindow, event),
       });
       lastMainProjection = mainResult.messages;

@@ -23,7 +23,7 @@ export interface ModelPrompt {
 
 /** 一次模拟用户模型调用的最小接口（真实模型/确定性假件同签名）。 */
 export interface SimModel {
-  complete(prompt: ModelPrompt): Promise<SimModelCompletion>;
+  complete(prompt: ModelPrompt, options?: { readonly signal?: AbortSignal }): Promise<SimModelCompletion>;
 }
 
 export interface SimulatorPrompt extends ModelPrompt {

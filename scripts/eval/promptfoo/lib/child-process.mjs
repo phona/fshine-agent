@@ -12,8 +12,9 @@ export class ChildProcessError extends Error {
 }
 
 /**
- * Async process boundary used by the Promptfoo provider. Cancellation is passed
- * straight to spawn(); no shell and no synchronous process API are involved.
+ * Async process boundary used by the Promptfoo provider. Cancellation is sent to
+ * the child as SIGTERM and escalated to SIGKILL; the promise settles only after
+ * the child closes so an aborted provider call cannot leave an orphan running.
  */
 export function runProcess(command, args, options = {}) {
   const {
@@ -33,7 +34,6 @@ export function runProcess(command, args, options = {}) {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      signal,
       shell: false,
     });
     const stdout = [];
@@ -41,12 +41,24 @@ export function runProcess(command, args, options = {}) {
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let settled = false;
+    let killTimer;
 
+    const cleanup = () => {
+      if (killTimer !== undefined) clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
+    };
     const fail = (error) => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(error);
     };
+    const onAbort = () => {
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      killTimer.unref();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     child.stdout.on('data', (chunk) => {
       stdoutBytes += chunk.length;
@@ -73,16 +85,23 @@ export function runProcess(command, args, options = {}) {
       stderr.push(chunk);
     });
     child.on('error', (error) => {
-      const code = signal?.aborted || error?.name === 'AbortError' ? 'ABORTED' : (error?.code ?? 'SPAWN_ERROR');
-      fail(new ChildProcessError(code, signal?.aborted ? '子进程已取消' : `子进程启动失败：${error.message}`, {
+      fail(new ChildProcessError(error?.code ?? 'SPAWN_ERROR', `子进程启动失败：${error.message}`, {
         stdout: Buffer.concat(stdout).toString('utf8'),
         stderr: Buffer.concat(stderr).toString('utf8'),
-        signal: signal?.aborted ? 'ABORT' : null,
       }));
     });
     child.on('close', (code, exitSignal) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      if (signal?.aborted) {
+        reject(new ChildProcessError('ABORTED', '子进程已取消', {
+          stdout: Buffer.concat(stdout).toString('utf8'),
+          stderr: Buffer.concat(stderr).toString('utf8'),
+          signal: exitSignal ?? 'ABORT',
+        }));
+        return;
+      }
       resolve({
         code,
         signal: exitSignal,

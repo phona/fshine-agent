@@ -11,14 +11,24 @@ const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
 /** 纯校验器供反向绊线使用：故意破坏任一接线必须报错。 */
 export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', text: string): string[] {
   const errors: string[] = [];
-  const steps = Object.values((parse(text) as { jobs: Record<string, { steps: Array<{ run?: string; uses?: string; if?: string; with?: Record<string, unknown> }> }> }).jobs)
+  const steps = Object.values((parse(text) as { jobs: Record<string, { steps: Array<{ run?: string; uses?: string; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown> }> }> }).jobs)
     .flatMap((job) => job.steps);
   const commands = steps.map((step) => step.run ?? '');
   const installRoot = commands.indexOf('npm ci');
   const installEval = commands.indexOf('npm --prefix scripts/eval/promptfoo ci');
   if (installRoot < 0 || installEval !== installRoot + 1) errors.push('Promptfoo install must follow root npm ci');
-  const run = commands.find((command) => command.includes('run eval --'));
-  if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ')) errors.push('must run full fixed suite without case filtering');
+  const lint = commands.indexOf('npm --prefix scripts/eval/promptfoo run lint');
+  const test = commands.indexOf('npm --prefix scripts/eval/promptfoo test');
+  const runIndex = commands.findIndex((command) => command.includes('run eval --'));
+  const run = runIndex < 0 ? undefined : commands[runIndex];
+  if (lint <= installEval || test <= lint || runIndex <= test) errors.push('Promptfoo lint and deterministic tests must run before model eval');
+  if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ') || !run.includes('--trials 3')) {
+    errors.push('must run full fixed suite at 3 trials without case filtering');
+  }
+  const evalStep = steps.find((step) => step.run?.includes('run eval --'));
+  if (evalStep?.['continue-on-error'] !== true) errors.push('per-sample eval failure must not skip the independent gate');
+  const gateStep = steps.find((step) => step.run?.includes('eval-gate.mjs'));
+  if (!gateStep?.if?.includes('always()')) errors.push('independent gate must run even after per-sample failures');
   if (!commands.some((command) => command.includes('eval-gate.mjs') && command.includes(`--expect-cases ${EXPECTED}`)
     && command.includes('--expect-trials 3'))) errors.push('gate must expect independent E01-E15 x 3 set');
   const artifact = steps.find((step) => step.uses === 'actions/upload-artifact@v4');
@@ -79,7 +89,12 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(checkEvalWorkflow('eval-real.yml', good)).toEqual([]);
     const mutations = [
       good.replace('npm --prefix scripts/eval/promptfoo ci', 'echo skipped'),
+      good.replace('npm --prefix scripts/eval/promptfoo run lint', 'echo skipped'),
+      good.replace('npm --prefix scripts/eval/promptfoo test', 'echo skipped'),
       good.replace('--suite fixed', '--suite fixed --case E01'),
+      good.replace('--trials 3', '--trials 1'),
+      good.replace('continue-on-error: true', 'continue-on-error: false'),
+      good.replace('      - name: Gate on per-case pass rate (independent expected set)\n        if: always()', '      - name: Gate on per-case pass rate (independent expected set)\n        if: success()'),
       good.replace('retention-days: 30', 'retention-days: 14'),
       good.replace(`--expect-cases ${EXPECTED}`, '--expect-cases E01,E04'),
       good.replace('--expect-trials 3', '--expect-trials 1'),

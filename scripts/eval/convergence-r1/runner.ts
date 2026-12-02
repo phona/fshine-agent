@@ -28,7 +28,10 @@ export function judgeExisting(runDir: string): number {
       const match = /^trial-(\d+)$/.exec(name);
       if (match === null) continue;
       const trial = Number(match[1]);
-      const trialDir = path.join(runDir, 'runs', caseId, name);
+      const directTrialDir = path.join(runDir, 'runs', caseId, name);
+      const migratedTrialDir = path.join(directTrialDir, 'legacy', 'runs', caseId, name);
+      const trialDir = existsSync(path.join(directTrialDir, 'inputs.json')) ? directTrialDir : migratedTrialDir;
+      if (!existsSync(trialDir)) throw new Error(`trial 证据目录不存在：${path.relative(runDir, trialDir)}`);
       const judgment = judgeTrial({ trialDir, caseDef, trial, criteriaSha256: manifest.criteriaSha256, casesSha256: manifest.casesSha256 });
       const oldPath = path.join(trialDir, 'judgment.json');
       if (existsSync(oldPath)) {

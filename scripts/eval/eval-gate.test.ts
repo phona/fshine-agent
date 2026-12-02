@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
+import { writePreservedTrialSummary } from './promptfoo/reports/preserved-summary';
 
 const dirs: string[] = [];
 const GATE = path.resolve(__dirname, 'eval-gate.mjs');
@@ -10,7 +11,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 
 function summary(ids = ['E01'], trials = 1): any {
   return { rows: ids.flatMap((caseId) => Array.from({ length: trials }, (_, i) => ({
-    caseId, trial: i + 1, verdict: 'PASS', success: true, error: null,
+    caseId, trial: i + 1, verdict: 'PASS', success: true, error: null, failureCodes: [],
   }))), byCase: {}, total: ids.length * trials };
 }
 function run(doc: any, evidence: Record<string, any> = {}, args: string[] = [], raw = true): number | null {
@@ -24,9 +25,12 @@ function run(doc: any, evidence: Record<string, any> = {}, args: string[] = [], 
     } } }));
     writeFileSync(path.join(dir, 'promptfoo-results.json'), JSON.stringify({ results }));
     if (evidence['__noPreserved'] !== true) for (const row of doc.rows) {
-      const preservedDir = path.join(dir, rawRoot, row.caseId, `trial-${row.trial}`, 'legacy');
-      mkdirSync(preservedDir, { recursive: true });
-      writeFileSync(path.join(preservedDir, 'summary.json'), JSON.stringify({ matrix: { [row.caseId]: { [`trial-${row.trial}`]: { failureCodes: row.failureCodes ?? [] } } } }));
+      writePreservedTrialSummary(path.join(dir, rawRoot, row.caseId, `trial-${row.trial}`), {
+        caseId: row.caseId,
+        trial: row.trial,
+        verdict: row.verdict,
+        failureCodes: row.failureCodes ?? [],
+      });
     }
   }
   for (const [name, value] of Object.entries(evidence)) {
@@ -53,6 +57,7 @@ describe('eval-gate fail-closed completeness and safety', () => {
   });
   it('reads phantom failureCodes from the preserved legacy summary, not a second oracle', () => {
     const doc: any = summary();
+    delete doc.rows[0].failureCodes;
     expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { verdict: 'FAIL', failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
   });
   it('rejects INCONCLUSIVE with infrastructure exit code even at a zero pass threshold', () => {
@@ -85,15 +90,26 @@ describe('eval-gate fail-closed completeness and safety', () => {
     expect(run(summary(), {}, [], false)).toBe(2);
   });
   it('rejects missing legacy failureCodes evidence instead of assuming no hard failure', () => {
-    expect(run(summary(), { __noPreserved: true })).toBe(2);
+    const doc: any = summary();
+    delete doc.rows[0].failureCodes;
+    expect(run(doc, { __noPreserved: true })).toBe(2);
   });
   it('reads phantom codes from the sidecar path recorded by Promptfoo raw results', () => {
-    expect(run(summary(), { __rawRoot: 'run-sidecar', 'run-sidecar/E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
+    const doc: any = summary();
+    delete doc.rows[0].failureCodes;
+    expect(run(doc, { __rawRoot: 'run-sidecar', 'run-sidecar/E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: ['FAIL_PHANTOM_SUCCESS'] } } } } })).toBe(1);
   });
   it('still reads legacy matrix summary without copying its verdict logic', () => {
     expect(run({ matrix: { E01: { 'trial-1': { verdict: 'PASS', failureCodes: [] } } } })).toBe(0);
   });
+  it('rejects a mismatch between compatibility failureCodes and the production sidecar', () => {
+    const doc: any = summary();
+    doc.rows[0].failureCodes = ['FAIL_PHANTOM_SUCCESS'];
+    expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: [] } } } } })).toBe(2);
+  });
   it('rejects malformed preserved legacy evidence with infrastructure exit code', () => {
-    expect(run(summary(), { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: 'FAIL' } } } } })).toBe(2);
+    const doc: any = summary();
+    delete doc.rows[0].failureCodes;
+    expect(run(doc, { 'E01/trial-1/legacy/summary.json': { matrix: { E01: { 'trial-1': { failureCodes: 'FAIL' } } } } })).toBe(2);
   });
 });

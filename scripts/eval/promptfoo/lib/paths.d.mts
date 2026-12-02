@@ -23,7 +23,7 @@ export interface ResultEnvelope {
   readonly schemaVersion: 1;
   readonly caseId: string;
   readonly trial: number;
-  readonly kind: 'fixed' | 'sim';
+  readonly kind: 'fixed' | 'sim' | 'exploration';
   readonly oracleId: string;
   readonly fixtureId: string;
   readonly status: 'completed' | 'inconclusive' | 'blocked';

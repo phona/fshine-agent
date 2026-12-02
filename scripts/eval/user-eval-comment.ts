@@ -5,7 +5,7 @@
  * E01–E05 完全不可见，审查者无法核对「通过转失败」。本脚本把评论拆成三块：
  *   1) 逐用例表：从 `summary.matrix` 全量生成，用例一个不少、failureCodes 一个不丢；
  *      trial 列 = matrix 内 trial ∪ `trialsPlanned`，缺记录显示「—（缺失）」而不是省略；
- *   2) 失败/未决样本证据目录：逐条列出 `<evidence-root>/runs/<case>/trial-N`；
+ *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`（旧 summary 回退 `runs/<case>/trial-N`）；
  *   3) 日志尾部：固定最后 `LOG_TAIL_LINES` 行，只作附录，并明示「完整结果以上表为准」。
  *
  * `summary.json` 缺失/不可解析时**不伪造结果**：写一份明确说「无法生成逐用例表」的
@@ -34,6 +34,8 @@ const BOUNDARY =
 export interface TrialVerdictEntry {
   verdict: string;
   failureCodes?: string[];
+  /** Promptfoo sidecar path relative to the uploaded artifact root. */
+  evidenceDir?: string;
 }
 
 export interface EvalSummary {
@@ -245,8 +247,9 @@ export function buildEvalComment(input: EvalCommentInput): string {
       const entry = trials[`trial-${number}`]!;
       if (entry.verdict === 'PASS') continue;
       const codes = (entry.failureCodes ?? []).map((code) => `\`${code}\``).join(', ');
+      const evidenceDir = entry.evidenceDir ?? `runs/${caseId}/trial-${number}`;
       failedTrials.push(
-        `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/runs/${caseId}/trial-${number}/\``,
+        `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/${evidenceDir}/\``,
       );
     }
   }
@@ -254,7 +257,7 @@ export function buildEvalComment(input: EvalCommentInput): string {
     lines.push('- 无（全部 trial 为 PASS）。', '');
   } else {
     lines.push(...failedTrials, '');
-    lines.push(`- 以上路径均在 artifact \`${meta.artifactName ?? DEFAULT_ARTIFACT_NAME}\` 内（\`${evidenceRoot}/runs/<case>/trial-N/\`）。`, '');
+    lines.push(`- 以上路径均在 artifact \`${meta.artifactName ?? DEFAULT_ARTIFACT_NAME}\` 内（相对 \`${evidenceRoot}/\`，逐样本路径见上）。`, '');
   }
 
   const { lines: logLines, total } = normalizeLogTail(input.logTail);

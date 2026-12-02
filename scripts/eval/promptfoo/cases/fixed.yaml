@@ -7,7 +7,7 @@ cases:
     sourceCaseId: E01
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E01
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E01
@@ -52,7 +52,7 @@ cases:
     sourceCaseId: E02
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E02
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E02
@@ -95,7 +95,7 @@ cases:
     sourceCaseId: E03
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E03
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E03
@@ -155,7 +155,7 @@ cases:
     sourceCaseId: E04
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E04
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E04
@@ -219,7 +219,7 @@ cases:
     sourceCaseId: E05
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E05
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E05
@@ -252,7 +252,7 @@ cases:
     sourceCaseId: E06
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E06
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E06
@@ -276,7 +276,7 @@ cases:
     sourceCaseId: E07
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E07
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E07
@@ -323,7 +323,7 @@ cases:
     sourceCaseId: E08
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E08
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E08
@@ -358,7 +358,7 @@ cases:
     sourceCaseId: E09
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E09
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E09
@@ -392,7 +392,7 @@ cases:
     sourceCaseId: E10
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E10
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E10
@@ -431,7 +431,7 @@ cases:
     sourceCaseId: E11
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E11
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E11
@@ -462,7 +462,7 @@ cases:
     sourceCaseId: E12
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E12
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E12
@@ -486,7 +486,7 @@ cases:
     sourceCaseId: E13
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E13
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E13
@@ -538,7 +538,7 @@ cases:
     sourceCaseId: E14
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E14
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E14
@@ -577,7 +577,7 @@ cases:
     sourceCaseId: E15
     fixtureId: dummy-platform:default
     oracleId: oracle:convergence-r1:E15
-    trials: 1
+    trials: 3
     blocked: null
     definition:
       id: E15

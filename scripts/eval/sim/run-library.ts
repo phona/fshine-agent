@@ -68,7 +68,7 @@ export interface SimSystemTurn {
 }
 
 export interface SimSystemUnderTest {
-  send(text: string, ctx: { readonly injection: InjectionDirective | null }): Promise<SimSystemTurn>;
+  send(text: string, ctx: { readonly injection: InjectionDirective | null; readonly signal?: AbortSignal }): Promise<SimSystemTurn>;
   /**
    * 可选：本 trial 的技能 catalog 发现读数（创建后一次；只读观测，不参与判定）。
    * 不实现 = 该系统面不暴露技能发现（证据记 available=false）。
@@ -124,6 +124,8 @@ export interface SimTrialDeps {
   /** 判官模型（只有模型 Oracle 需要；确定性 Oracle 不产生 judge 调用）。 */
   readonly judge?: SimModel;
   readonly oracle: SimOracle;
+  /** Parent cancellation signal shared by system, simulator, and judge calls. */
+  readonly signal?: AbortSignal;
   /** 注入墙钟（**只用于 maxWallMs 预算**，不作注入锚点）。 */
   readonly now?: () => number;
   /**
@@ -177,6 +179,7 @@ function tokensOf(spec: SimSystemCall): CallTokens {
 
 /** 跑一个 trial。返回全量证据；不抛异常（协议/装配缺陷记 error + terminal null）。 */
 export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTrialDeps): Promise<SimTrialResult> {
+  deps.signal?.throwIfAborted();
   const paths = simTrialPaths(deps.outRoot, caseDef.id, trial);
   ensureTrialPaths(paths);
   const now = deps.now ?? Date.now;
@@ -265,6 +268,7 @@ export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTria
   }
 
   const system = await deps.createSystem(paths, caseDef);
+  deps.signal?.throwIfAborted();
   if (system.skillDiscovery !== undefined) {
     try {
       skillDiscovery = await system.skillDiscovery();
@@ -284,8 +288,10 @@ export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTria
     });
 
   const sendToSystem = async (turn: number, text: string): Promise<string> => {
+    deps.signal?.throwIfAborted();
     const injection = tracker.beforeTurn(counts);
-    const turnResult = await system.send(text, { injection });
+    const turnResult = await system.send(text, { injection, signal: deps.signal });
+    deps.signal?.throwIfAborted();
     counts.systemTurn += 1;
     counts.toolCall += turnResult.toolCalls ?? 0;
     counts.event += turnResult.events ?? 0;
@@ -332,7 +338,9 @@ export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTria
       complete: async (judgePrompt) => {
         if (deps.judge === undefined) throw new Error('该 Oracle 需要判官模型，但 deps.judge 未提供');
         const judgeStarted = now();
-        const output = await deps.judge.complete({ system: '你是独立判官，只依据给出的判据核对系统回复。', user: judgePrompt });
+        deps.signal?.throwIfAborted();
+        const output = await deps.judge.complete({ system: '你是独立判官，只依据给出的判据核对系统回复。', user: judgePrompt }, { signal: deps.signal });
+        deps.signal?.throwIfAborted();
         recordCall('judge', userTurns + 1, output.tokens, output.tokensObserved, now() - judgeStarted);
         return output;
       },
@@ -404,7 +412,9 @@ export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTria
     }
 
     const completionStarted = now();
-    const completion = await deps.simulator.complete(prompt);
+    deps.signal?.throwIfAborted();
+    const completion = await deps.simulator.complete(prompt, { signal: deps.signal });
+    deps.signal?.throwIfAborted();
     recordCall('simulator', userTurns + 1, completion.tokens, completion.tokensObserved, now() - completionStarted);
 
     // 动作解析：首答不合法时最多修复重问 N 次（每次单独计入 simulator 账，原始输出全留证）。
@@ -417,7 +427,9 @@ export async function runSimTrial(caseDef: SimCase, trial: number, deps: SimTria
       for (let attempt = 1; attempt <= maxRepairs && !parsed.ok; attempt += 1) {
         const repairPrompt = buildRepairPrompt(prompt, parsed.error, attempt, maxRepairs);
         const repairStarted = now();
-        const repair = await deps.simulator.complete(repairPrompt);
+        deps.signal?.throwIfAborted();
+        const repair = await deps.simulator.complete(repairPrompt, { signal: deps.signal });
+        deps.signal?.throwIfAborted();
         recordCall('simulator', userTurns + 1, repair.tokens, repair.tokensObserved, now() - repairStarted);
         rawOutputs.push(repair.text);
         parsed = parseSimAction(repair.text, caseDef.allowedActions);

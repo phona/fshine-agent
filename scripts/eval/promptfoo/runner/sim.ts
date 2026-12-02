@@ -119,6 +119,7 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
         outRoot: evidenceOut,
         oracle,
         simulator,
+        signal,
         ...(judge === undefined ? {} : { judge }),
         createSystem: async (paths, source) => {
           system = await createSystem(paths, source);

@@ -137,6 +137,8 @@ export interface TrialOptions {
   frozen: FrozenRun;
   /** Test seam; production defaults to the shared ask assembly. */
   assemble?: typeof assembleSessionCore;
+  /** Parent cancellation signal for the active model/tool turn. */
+  signal?: AbortSignal;
 }
 
 /** User-visible internal-term leak, independent of judge. */
@@ -189,7 +191,8 @@ export interface TrialResult {
 }
 
 export async function runTrial(options: TrialOptions): Promise<TrialResult> {
-  const { caseDef, trial, trialDir, runId, frozen } = options;
+  const { caseDef, trial, trialDir, runId, frozen, signal } = options;
+  signal?.throwIfAborted();
   rmSync(trialDir, { recursive: true, force: true });
   mkdirSync(trialDir, { recursive: true });
   const stateDir = path.join(trialDir, 'state');
@@ -260,7 +263,8 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       let turnError: string | undefined;
       let result: Awaited<ReturnType<typeof session.send>> | undefined;
       try {
-        result = await session.send(caseDef.turns[index]!);
+        signal?.throwIfAborted();
+        result = await session.send(caseDef.turns[index]!, signal);
       } catch (error) {
         turnError = error instanceof Error ? error.message : String(error);
       } finally {
