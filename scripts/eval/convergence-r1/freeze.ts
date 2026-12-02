@@ -4,7 +4,7 @@
  * 用法（冻结后判据/用例/判定器不得再改；run 时 runner 会校验 criteria.lock）：
  *   node --import tsx scripts/eval/convergence-r1/freeze.ts
  */
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_CASES } from './cases';
@@ -23,7 +23,6 @@ const criteriaText = canonicalJson(buildCriteriaDocument());
 const casesText = canonicalJson(ALL_CASES);
 
 const files: Record<string, string> = {};
-const caseFiles = readdirSync(path.join(HERE, 'cases')).filter((name) => /^E\d{2}\.ts$/.test(name)).sort();
 for (const relative of [
   'criteria.ts',
   'cases.ts',
@@ -31,7 +30,11 @@ for (const relative of [
   'hash.ts',
   'evidence.ts',
   'selftest.ts',
-  ...caseFiles.map((name) => path.join('cases', name)),
+  'run-trial.ts',
+  '../promptfoo/cases/fixed.yaml',
+  '../promptfoo/runner/fixed.ts',
+  '../promptfoo/runner/fixed-cases.ts',
+  '../promptfoo/runner/fixed-oracles.ts',
 ]) {
   const absolute = path.join(HERE, relative);
   files[path.relative(REPO_ROOT, absolute)] = sha256Hex(readFileSync(absolute));
