@@ -1,0 +1,86 @@
+/** CI / eval 接线守卫：Promptfoo 只进 eval 轨，主 CI 与生产闭包不得依赖它。 */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parse } from 'yaml';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const EXPECTED = Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`).join(',');
+const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
+
+/** 纯校验器供反向绊线使用：故意破坏任一接线必须报错。 */
+export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', text: string): string[] {
+  const errors: string[] = [];
+  const steps = Object.values((parse(text) as { jobs: Record<string, { steps: Array<{ run?: string; uses?: string; if?: string; with?: Record<string, unknown> }> }> }).jobs)
+    .flatMap((job) => job.steps);
+  const commands = steps.map((step) => step.run ?? '');
+  const installRoot = commands.indexOf('npm ci');
+  const installEval = commands.indexOf('npm --prefix scripts/eval/promptfoo ci');
+  if (installRoot < 0 || installEval !== installRoot + 1) errors.push('Promptfoo install must follow root npm ci');
+  const run = commands.find((command) => command.includes('run eval --'));
+  if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ')) errors.push('must run full fixed suite without case filtering');
+  if (!commands.some((command) => command.includes('eval-gate.mjs') && command.includes(`--expect-cases ${EXPECTED}`)
+    && command.includes('--expect-trials 3'))) errors.push('gate must expect independent E01-E15 x 3 set');
+  const artifact = steps.find((step) => step.uses === 'actions/upload-artifact@v4');
+  if (artifact?.with?.['retention-days'] !== 30) errors.push('artifact retention must be 30 days');
+  if (file === 'eval-real.yml') {
+    const comment = commands.find((command) => command.includes('user-eval-comment.ts'));
+    if (comment === undefined || !comment.includes('compatibility-summary.json') || !comment.includes('--expect-trials 3')
+      || !comment.includes('--out .runtime/promptfoo/eval-real/comment.md')) errors.push('PR comment must render full Promptfoo matrix');
+    const commentStep = steps.findIndex((step) => step.run?.includes('user-eval-comment.ts'));
+    const uploadStep = steps.findIndex((step) => step.uses === 'actions/upload-artifact@v4');
+    if (commentStep < 0 || uploadStep < commentStep) errors.push('comment must be generated before artifact upload');
+    if (!steps.some((step) => step.uses === 'actions/github-script@v7' && step.if?.includes("github.event_name == 'pull_request'"))) {
+      errors.push('PR comment publishing step missing');
+    }
+  }
+  return errors;
+}
+
+describe('Promptfoo CI / eval boundary', () => {
+  it('main CI still runs only typecheck + Vitest and never installs Promptfoo', () => {
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).not.toContain('promptfoo');
+    expect(ci).toContain('run: npm run ci');
+    expect(read('scripts/ci.sh')).toContain('npm run typecheck');
+    expect(read('scripts/ci.sh')).toContain('npm run test -- --project unit');
+  });
+
+  it('Promptfoo is absent from root production dependency closure and root lockfile', () => {
+    const pkg = JSON.parse(read('package.json')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((name) => name.includes('promptfoo'))).toEqual([]);
+    const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, unknown> };
+    expect(Object.keys(lock.packages).filter((name) => name.includes('promptfoo'))).toEqual([]);
+  });
+
+  it('root eval:user delegates to the isolated Promptfoo project', () => {
+    const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    expect(pkg.scripts['eval:user']).toContain('npm --prefix scripts/eval/promptfoo run eval');
+  });
+
+  it.each(['eval-real.yml', 'eval-nightly.yml'] as const)('%s has the full sample / install / retention wiring', (file) => {
+    expect(checkEvalWorkflow(file, read(`.github/workflows/${file}`))).toEqual([]);
+  });
+
+  it('reverse tripwire: filtering, missing install, short retention and narrowed gate all turn red', () => {
+    const good = read('.github/workflows/eval-real.yml');
+    expect(checkEvalWorkflow('eval-real.yml', good)).toEqual([]);
+    const mutations = [
+      good.replace('npm --prefix scripts/eval/promptfoo ci', 'echo skipped'),
+      good.replace('--suite fixed', '--suite fixed --case E01'),
+      good.replace('retention-days: 30', 'retention-days: 14'),
+      good.replace(`--expect-cases ${EXPECTED}`, '--expect-cases E01,E04'),
+      good.replace('--expect-trials 3', '--expect-trials 1'),
+    ];
+    for (const mutation of mutations) expect(checkEvalWorkflow('eval-real.yml', mutation).length).toBeGreaterThan(0);
+  });
+
+  it('frozen criteria remain the single source: no oracle or verdict logic was copied into guards', () => {
+    const gate = read('scripts/eval/eval-gate.mjs');
+    expect(gate).not.toContain('judgeMechanical');
+    expect(gate).not.toContain('hardAnchors');
+    expect(gate).not.toContain('FAIL_ZERO_EXECUTION');
+    expect(gate).toContain("['FAIL_PHANTOM_SUCCESS']");
+    expect(read('scripts/eval/promptfoo/runner/fixed.ts')).toContain('FIXED_ORACLES');
+  });
+});
