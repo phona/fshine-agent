@@ -34,7 +34,7 @@
 
 怎么判、样本与预算怎么先写死、接下来还要跑什么——评测只看这一组，过程读数不回流成口径。
 
-- `eval/README.md` — 三类入口、判据冻结纪律、预注册规则、读数与退出码（现行口径）。
+- `eval/README.md` — 三类入口、判据冻结纪律、预注册规则、读数与退出码（现行口径；2026-12-02 起 Promptfoo 仅接管 eval 编排/报告，不重建产品 Runtime）。
 - `eval/coverage-matrix.md` — 用户级自动化覆盖矩阵：按「用户能做什么」组织的覆盖图 + 场景 → 测试用例定位（`scripts/coverage-matrix-guard.test.ts` 守卫）。
 - `product/business-coverage.md` — 业务级覆盖图（2026-11-19 起已被 `eval/coverage-matrix.md` 取代，仅留历史指针）。
 - `history/r4-acceptance.md` — R4 验收用例设计（v1 预注册基线，测试按 P*-T* 编号引用，已归档）。

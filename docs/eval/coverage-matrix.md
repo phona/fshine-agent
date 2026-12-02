@@ -159,6 +159,12 @@
 | 单实例纪律与双实例行为 | `apps/server/instance-guard.test.ts:② 锁被另一个存活且命令行匹配的 pid 占用 → 取锁失败，话术可操作（含 kill pid）` | 宿主机制 | 已覆盖 | 2026-11-19 起启动时取独占锁（`apps/server/main.ts:53` `guardSingleInstance`，先于连接渠道）；存活实例在则 exit(1)、陈旧锁可覆盖；双实例共享同一 `.runtime/state.db` 的**并发写**行为仍未测（第二个实例会被锁挡在连接渠道之前） |
 | 指定接收人 / 转发结果到其它会话 | — | 宿主机制 | 缺口 | 所有投递断言都是「回到发起会话」（business-coverage 盲区 #9）；没有「把结果转发给指定人 / 其它群」的自动用例。真要做：先定语义（宿主把任务结果定向投递允许吗 / 谁授权），再写渠道侧定向投递守卫 |
 
+## 九、评测编排边界（2026-12-02）
+
+| 场景 | 自动用例 | 层级 | 覆盖度 | 缺口说明 |
+| --- | --- | --- | --- | --- |
+| Promptfoo 只接管 eval 编排/报告：主 CI 不安装、生产闭包无依赖，全样本与 3 轮/30 天不缩水 | `scripts/eval/promptfoo-ci-guard.test.ts:main CI still runs only typecheck + Vitest`<br>`scripts/eval/promptfoo-ci-guard.test.ts:has the full sample / install / retention wiring`<br>`scripts/eval/eval-gate.test.ts:rejects missing case`<br>`scripts/eval/eval-gate.test.ts:rejects missing trial`<br>`scripts/eval/eval-gate.test.ts:rejects phantom success`<br>`scripts/eval/user-eval-comment.test.ts:全量搬运 rows` | 评测编排 | 已覆盖 | 真实模型信号仍由 eval workflow 运行后产生；本地守卫不冒充模型行为评测 |
+
 ## 与 business-coverage.md 的关系
 
 `docs/product/business-coverage.md`（2026-11-17 业务级覆盖图）已被本矩阵**取代**：其八节场景（E 系列、文件面 S1–S3、能力与安全验收、多用户 MU、业务流程 B/T/C/DS、模拟用户 SIM、异步后台 P2、覆盖盲区）已全部吸收进上面各节，并补上了它没有的行（提醒、权限角色全档、运维告警、幂等、单实例、任务查询）。原文件暂留，仅作历史与盲区依据；新的增删改一律写在本矩阵，由 `scripts/coverage-matrix-guard.test.ts` 守卫。

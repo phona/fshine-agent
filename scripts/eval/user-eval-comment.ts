@@ -49,6 +49,28 @@ export interface EvalSummary {
   suite?: { id?: string; casesCount?: number };
 }
 
+/** 只把 Promptfoo 原结果 rows 搬成既有 matrix；不重判 verdict、不筛样本。 */
+export function normalizeCompatibilitySummary(doc: unknown, expectedTrials?: number): EvalSummary {
+  if (doc === null || typeof doc !== 'object') throw new Error('compatibility summary 不是对象');
+  const value = doc as { rows?: unknown; total?: unknown };
+  if (!Array.isArray(value.rows) || value.total !== value.rows.length) throw new Error('compatibility rows/total 不完整');
+  const matrix: EvalSummary['matrix'] = {};
+  for (const raw of value.rows) {
+    if (raw === null || typeof raw !== 'object') throw new Error('compatibility row 形状非法');
+    const row = raw as { caseId?: unknown; trial?: unknown; verdict?: unknown };
+    if (typeof row.caseId !== 'string' || row.caseId === '' || !Number.isSafeInteger(row.trial) || (row.trial as number) < 1) {
+      throw new Error('compatibility caseId/trial 非法');
+    }
+    if (!['PASS', 'FAIL', 'INCONCLUSIVE', 'BLOCKED'].includes(String(row.verdict))) throw new Error('compatibility verdict 非法');
+    const trials = matrix[row.caseId] ??= {};
+    const key = `trial-${row.trial}`;
+    if (trials[key] !== undefined) throw new Error(`重复 trial：${row.caseId}/${key}`);
+    trials[key] = raw as TrialVerdictEntry;
+  }
+  if (expectedTrials !== undefined && (!Number.isSafeInteger(expectedTrials) || expectedTrials < 1)) throw new Error('--expect-trials 非法');
+  return { generatedAt: new Date().toISOString(), matrix, trialsPlanned: expectedTrials === undefined ? undefined : Array.from({ length: expectedTrials }, (_, i) => i + 1), samples: value.rows.length };
+}
+
 export interface EvalCommentMeta {
   commit?: string;
   runUrl?: string;
@@ -260,6 +282,7 @@ export interface CommentCliArgs {
   summaryPath: string;
   logPath?: string;
   outPath?: string;
+  expectTrials?: number;
   meta: EvalCommentMeta;
 }
 
@@ -276,13 +299,14 @@ export function parseCommentArgs(argv: readonly string[]): CommentCliArgs | { us
     const flag = eq >= 0 ? arg.slice(0, eq) : arg;
     const inline = eq >= 0 ? arg.slice(eq + 1) : undefined;
     const value = (): string | { error: string } => (inline !== undefined ? inline : readValue(index, flag));
-    if (flag === '--summary' || flag === '--log' || flag === '--out' || flag === '--evidence-root'
+    if (flag === '--summary' || flag === '--log' || flag === '--out' || flag === '--evidence-root' || flag === '--expect-trials'
       || flag === '--artifact' || flag === '--commit' || flag === '--run-url' || flag === '--event') {
       const got = value();
       if (typeof got !== 'string') return { usageError: got.error };
       if (inline === undefined) index += 1;
       switch (flag) {
         case '--summary': args.summaryPath = got; break;
+        case '--expect-trials': args.expectTrials = Number(got); break;
         case '--log': args.logPath = got; break;
         case '--out': args.outPath = got; break;
         case '--evidence-root': args.meta.evidenceRoot = got; break;
@@ -315,7 +339,10 @@ export function runCommentCli(argv: readonly string[]): number {
   let exitCode = 0;
   try {
     if (!existsSync(parsed.summaryPath)) throw new Error(`找不到 ${parsed.summaryPath}`);
-    const summary = JSON.parse(readFileSync(parsed.summaryPath, 'utf8')) as EvalSummary;
+    const parsedDoc = JSON.parse(readFileSync(parsed.summaryPath, 'utf8')) as unknown;
+    const summary = parsedDoc !== null && typeof parsedDoc === 'object' && Array.isArray((parsedDoc as { rows?: unknown }).rows)
+      ? normalizeCompatibilitySummary(parsedDoc, parsed.expectTrials)
+      : parsedDoc as EvalSummary;
     body = buildEvalComment({ summary, ...(logText !== undefined ? { logTail: logText } : {}), meta: parsed.meta });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

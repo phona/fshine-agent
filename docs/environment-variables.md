@@ -369,5 +369,14 @@ contextWindow − 摘要预留，未声明时沿用驱动缺省 128k；显式值
 这两个键由宿主按计划逐次注入：worker 路径置 `EXECUTION_REQUIRE_PLAN=1` 并按
 激活计划写 `EXECUTION_PLAN_ID`；宿主直调路径显式剥离 `EXECUTION_REQUIRE_PLAN`。
 宿主不注入法域标记（2026-11-10 声明面归零）：编排驱动的信号是随调用走的协议材料
-（计划绑定与签名令牌），法域判定归执行层。计划绑定键上，宿主路径的 ambient
+（计划绑定和签名令牌），法域判定归执行层。计划绑定键上，宿主路径的 ambient
 同名值会被重写或剥离。
+
+## 10. eval 工具面（仅 Promptfoo 子进程；不进产品 Runtime）
+
+| 变量 | 默认值 / 行为 | 生产者 / 消费者 |
+| --- | --- | --- |
+| `FSHINE_PROMPTFOO_RUN_ID` | 无默认；每次 `scripts/eval/promptfoo/run.mjs` 生成 runId 后写入进程环境，用于结果目录隔离 | Promptfoo run.mjs 生产，sidecar/runner 消费 |
+| `PROMPTFOO_DISABLE_TELEMETRY` / `PROMPTFOO_DISABLE_UPDATE` | 缺省置 `1`，关闭 Promptfoo 遥测与更新检查 | Promptfoo run.mjs 设置，Promptfoo 消费 |
+
+这两个键只存在于评测编排进程，不是部署配置，也不得进入产品 Runtime 或执行契约。
