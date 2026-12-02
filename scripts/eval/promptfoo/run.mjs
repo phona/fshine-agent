@@ -7,6 +7,8 @@ import FshineProvider from './provider/fshine-provider.mjs';
 import fshineCaseAssertion from './assertions/fshine-case.mjs';
 import { lintCaseCatalog, loadCaseCatalog } from './lib/lint-cases.mjs';
 import { REPO_ROOT, caseTrialDir, isInsideRoot, readJson, repoRelative } from './lib/paths.mjs';
+import { simCaseFromYaml } from './runner/sim-cases.ts';
+import { assertSampleCap, SAMPLE_HARD_CAP } from '../sim/selection.ts';
 import { buildCompatibilitySummary } from './reports/compatibility-summary.ts';
 
 function positiveInteger(value, label, max = Number.MAX_SAFE_INTEGER) {
@@ -70,7 +72,9 @@ export function usage() {
 
 export function selectCases(catalog, args) {
   const requested = args.caseIds.length === 0 || args.caseIds.includes('ALL') ? null : new Set(args.caseIds);
-  return catalog.cases.filter((entry) => args.suite === 'all' || entry.kind === args.suite)
+  return catalog.cases
+    .filter((entry) => entry.kind !== 'sim' || (entry.enabled !== false && (entry.blocked === null || entry.blocked === undefined)))
+    .filter((entry) => args.suite === 'all' || entry.kind === args.suite)
     .filter((entry) => requested === null || requested.has(entry.caseId));
 }
 
@@ -115,12 +119,18 @@ async function loadExplorationSelection(args) {
   };
 }
 
-async function loadSelection(args) {
+export async function loadSelection(args) {
   if (!isBuiltInSuite(args.suite)) return loadExplorationSelection(args);
   const catalog = loadCaseCatalog();
   const lint = lintCaseCatalog(catalog);
   if (!lint.ok) throw new Error(`用例 lint 失败：\n${lint.errors.join('\n')}`);
   const selected = selectCases(catalog, args);
+  if (!args.list) {
+    const simCases = selected.filter((entry) => entry.kind === 'sim').map(simCaseFromYaml);
+    if (simCases.length > 0) {
+      assertSampleCap(simCases, SAMPLE_HARD_CAP, args.trial === null ? (args.trials ?? undefined) : 1);
+    }
+  }
   return { selected, blockedCaseIds: lint.blockedCaseIds, defaultOutDir: null };
 }
 
@@ -256,6 +266,7 @@ async function main() {
     return;
   }
 
+  const requestedOutDir = args.outDir === null ? null : resolveRunOutDir(args.outDir);
   const selection = await loadSelection(args);
   const selected = selection.selected;
   if (selected.length === 0) throw new Error('没有匹配的用例');
@@ -266,7 +277,7 @@ async function main() {
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runId = `run-${stamp}-${Math.random().toString(16).slice(2, 8)}`;
-  const outDir = resolveRunOutDir(args.outDir ?? selection.defaultOutDir ?? path.join('.runtime', 'promptfoo', runId));
+  const outDir = requestedOutDir ?? resolveRunOutDir(selection.defaultOutDir ?? path.join('.runtime', 'promptfoo', runId));
   mkdirSync(outDir, { recursive: true });
   process.env.FSHINE_PROMPTFOO_RUN_ID = runId;
   // Report and evidence stay in the same repo-local artifact so every relative link resolves.
