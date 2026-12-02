@@ -28,6 +28,22 @@
         "reason": { "$ref": "#/$defs/nonEmptyString" }
       }
     },
+    "blockedBy": {
+      "anyOf": [
+        { "$ref": "#/$defs/nonEmptyString" },
+        { "type": "null" }
+      ]
+    },
+    "injection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "at", "kind"],
+      "properties": {
+        "anchor": { "enum": ["systemTurn", "toolCall", "event"] },
+        "at": { "type": "integer", "minimum": 1 },
+        "kind": { "$ref": "#/$defs/nonEmptyString" }
+      }
+    },
     "fixedCase": {
       "type": "object",
       "additionalProperties": false,
@@ -47,7 +63,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "caseId", "kind", "title", "sourceCaseId", "fixtureId", "oracleId", "trials", "blocked",
+        "caseId", "kind", "title", "sourceCaseId", "fixtureId", "oracleId", "trials", "blocked", "enabled", "blockedBy",
         "goal", "persona", "knowledge", "initialMessage", "behaviorRules", "forbiddenKnowledge",
         "allowedActions", "terminal", "limits"
       ],
@@ -60,6 +76,9 @@
         "oracleId": { "$ref": "#/$defs/nonEmptyString" },
         "trials": { "type": "integer", "minimum": 1, "maximum": 100 },
         "blocked": { "$ref": "#/$defs/blocked" },
+        "enabled": { "type": "boolean" },
+        "blockedBy": { "$ref": "#/$defs/blockedBy" },
+        "injection": { "$ref": "#/$defs/injection" },
         "goal": { "$ref": "#/$defs/nonEmptyString" },
         "persona": { "$ref": "#/$defs/nonEmptyString" },
         "knowledge": {
