@@ -1,0 +1,19 @@
+schemaVersion: 1
+suite: fixed
+cases:
+  - caseId: E01
+    kind: fixed
+    title: 正常查询（单集合）
+    sourceCaseId: E01
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E01
+    trials: 1
+    blocked: null
+  - caseId: E04
+    kind: fixed
+    title: 多轮上下文（窗口切换追问）
+    sourceCaseId: E04
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E04
+    trials: 1
+    blocked: null

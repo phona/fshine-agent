@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fshine-agent.local/schemas/eval-result.schema.json",
+  "title": "fshine Promptfoo case result envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "caseId", "trial", "kind", "oracleId", "fixtureId", "status", "verdict",
+    "oracleVerdict", "reply", "guards", "evidence", "error"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "caseId": { "type": "string", "minLength": 1 },
+    "trial": { "type": "integer", "minimum": 1 },
+    "kind": { "enum": ["fixed", "sim"] },
+    "oracleId": { "type": "string", "minLength": 1 },
+    "fixtureId": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["completed", "inconclusive", "blocked"] },
+    "verdict": { "enum": ["PASS", "FAIL", "INCONCLUSIVE", "BLOCKED"] },
+    "oracleVerdict": { "enum": ["PASS", "FAIL", "INCONCLUSIVE", "BLOCKED"] },
+    "reply": { "type": "string" },
+    "guards": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oracleBound", "fixtureBound", "evidenceComplete", "protocolValid", "notBlocked"],
+      "properties": {
+        "oracleBound": { "type": "boolean" },
+        "fixtureBound": { "type": "boolean" },
+        "evidenceComplete": { "type": "boolean" },
+        "protocolValid": { "type": "boolean" },
+        "notBlocked": { "type": "boolean" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "envelope", "manifestSha256", "files"],
+      "properties": {
+        "root": { "$ref": "#/$defs/repoRelativePath" },
+        "envelope": { "$ref": "#/$defs/repoRelativePath" },
+        "manifestSha256": { "$ref": "#/$defs/sha256" },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256", "bytes"],
+            "properties": {
+              "path": { "$ref": "#/$defs/repoRelativePath" },
+              "sha256": { "$ref": "#/$defs/sha256" },
+              "bytes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "repoRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    }
+  }
+}
