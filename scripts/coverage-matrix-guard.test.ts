@@ -232,7 +232,7 @@ describe('coverage-matrix 守卫', () => {
 
   describe('反向自检（证明守卫真的会红）', () => {
     it('YAML 文件引用按 caseId 精确定位，缺 id 判红', () => {
-      const rel = 'scripts/eval/promptfoo/cases/fixed.yaml';
+      const rel = 'scripts/eval/promptfoo/cases/fixed/10-query.yaml';
       expect(checkRef(REPO_ROOT, `${rel}:E01`)).toEqual({ ok: true, rel, title: 'E01' });
       const missing = checkRef(REPO_ROOT, `${rel}:NO-SUCH-CASE`);
       expect(missing.ok).toBe(false);
