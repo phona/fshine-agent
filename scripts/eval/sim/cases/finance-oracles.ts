@@ -433,23 +433,26 @@ function isPreExclusionRawSubtotal(claim: ArClaim, sentences: readonly string[])
 }
 
 /**
- * 自身 clause 无排除标记时，继承同句肯定排除上下文。
- * 以排除 clause 最近的前一条断言（无则取下一条）确定维度与单号，只豁免同维度、
- * 同单号的断言：既覆盖排除词在金额前/后，也不误豁免「仍算未结清」或邻笔已纳入金额。
+ * 自身 clause 无排除标记时，仅继承可明确绑定单笔身份的排除上下文。
+ * 同句必须只有一个发票 ID，且锚定断言承接该 ID；再按维度匹配，避免把
+ * 「仍算未结清」或邻笔已纳入金额一起豁免。聚合/无单号断言不继承另一从句的排除。
  * 否定式排除先由 isExcludedFromAsOf 剥离，不会成为继承来源。
  */
 function inheritSentenceExclusionContext(claims: readonly ArClaim[], sentences: readonly string[]): ArClaim[] {
   const excluded = new Set<ArClaim>();
   for (const [sentenceIndex, sentence] of sentences.entries()) {
+    const sentenceIds = invoiceIdsIn(sentence);
+    if (sentenceIds.length !== 1) continue;
+    const sentenceInvoiceId = sentenceIds[0] as string;
     const sentenceClaims = claims.filter((claim) => claim.sentenceIndex === sentenceIndex);
     for (const [exclusionClauseIndex, clause] of splitClauses(sentence).entries()) {
       if (!isExcludedFromAsOf(clause)) continue;
       const preceding = sentenceClaims.filter((claim) => claim.clauseIndex <= exclusionClauseIndex);
       const anchor = preceding[preceding.length - 1]
         ?? sentenceClaims.find((claim) => claim.clauseIndex > exclusionClauseIndex);
-      if (anchor === undefined) continue;
+      if (anchor === undefined || anchor.invoiceContextId !== sentenceInvoiceId) continue;
       for (const claim of sentenceClaims) {
-        if (claim.dimension === anchor.dimension && claim.invoiceContextId === anchor.invoiceContextId) excluded.add(claim);
+        if (claim.dimension === anchor.dimension && claim.invoiceContextId === sentenceInvoiceId) excluded.add(claim);
       }
     }
   }
