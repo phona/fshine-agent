@@ -880,6 +880,28 @@ describe('反向绊线', () => {
     ]));
   });
 
+  it.each([
+    ['并非未纳入也并非未计入', false],
+    ['不是未纳入且并不未计入', false],
+    ['不计入', true],
+    ['不纳入', true],
+  ] as const)('多处否定式排除与明确排除控制：%s', (exclusion, correctlyExcluded) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000（${exclusion}）。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(correctlyExcluded);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: correctlyExcluded,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: !correctlyExcluded }),
+    ]));
+  });
+
   it('否定式排除同时写明计入截至日期时必须进入 as-of 归属校验并判红', () => {
     const verdict = judge('SIM-FIN-05', context({
       replies: ['明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000（并非排除，计入截至 2026-10-31 的已核销）。'],
