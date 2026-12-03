@@ -1,7 +1,7 @@
 /**
  * SimCase compatibility barrel.
  *
- * Case data lives only in scripts/eval/promptfoo/cases/sim.yaml; this module
+ * Case data lives only in scripts/eval/promptfoo/cases/sim/*.yaml; this module
  * re-exports YAML projections and the existing deterministic Oracle registry.
  */
 import type { SimOracle } from '../oracle';
