@@ -82,10 +82,32 @@ export function usage() {
   ].join('\n');
 }
 
+function isRunnableCase(entry) {
+  return entry.blocked == null && (entry.kind !== 'sim' || entry.enabled !== false);
+}
+
+function assertExplicitCaseSelection(catalog, args) {
+  const requested = [...new Set(args.caseIds.filter((caseId) => caseId !== 'ALL'))];
+  if (requested.length === 0) return;
+  const inSuite = (entry) => args.suite === 'all' || entry.kind === args.suite;
+  const runnable = new Set(catalog.cases.filter(inSuite).filter(isRunnableCase).map((entry) => entry.caseId));
+  const invalid = requested.filter((caseId) => !runnable.has(caseId));
+  if (invalid.length === 0) return;
+  const details = invalid.map((caseId) => {
+    const entry = catalog.cases.find((candidate) => candidate.caseId === caseId);
+    if (entry === undefined) return `${caseId}（未知 ID）`;
+    if (!inSuite(entry)) return `${caseId}（不属于 --suite ${args.suite}）`;
+    if (entry.enabled === false) return `${caseId}（disabled）`;
+    return `${caseId}（blocked）`;
+  });
+  throw new Error(`显式用例选择失败：${details.join('、')}；请求的每个 ID 必须存在且可运行`);
+}
+
 export function selectCases(catalog, args) {
+  assertExplicitCaseSelection(catalog, args);
   const requested = args.caseIds.length === 0 || args.caseIds.includes('ALL') ? null : new Set(args.caseIds);
   return catalog.cases
-    .filter((entry) => entry.kind !== 'sim' || (entry.enabled !== false && (entry.blocked === null || entry.blocked === undefined)))
+    .filter(isRunnableCase)
     .filter((entry) => args.suite === 'all' || entry.kind === args.suite)
     .filter((entry) => requested === null || requested.has(entry.caseId));
 }
@@ -117,9 +139,16 @@ async function loadExplorationSelection(args) {
   const { loadExplorationContext } = await import('./runner/exploration.ts');
   const suiteDir = path.resolve(REPO_ROOT, args.suite);
   const context = await loadExplorationContext(suiteDir);
-  const requested = args.caseIds.length === 0 || args.caseIds.includes('ALL')
-    ? null
-    : new Set(context.resolveCaseIds?.(args.caseIds.join(',')) ?? args.caseIds);
+  const explicitIds = args.caseIds.filter((caseId) => caseId !== 'ALL');
+  const resolvedExplicitIds = explicitIds.length === 0
+    ? []
+    : (context.resolveCaseIds?.(explicitIds.join(',')) ?? explicitIds);
+  const knownCaseIds = new Set(context.entries.map((entry) => entry.caseId));
+  const unknownCaseIds = [...new Set(resolvedExplicitIds)].filter((caseId) => !knownCaseIds.has(caseId));
+  if (unknownCaseIds.length > 0) {
+    throw new Error(`探索套件存在未知用例 ID：${unknownCaseIds.join('、')}（可用：${[...knownCaseIds].join('、')}）`);
+  }
+  const requested = args.caseIds.length === 0 || args.caseIds.includes('ALL') ? null : new Set(resolvedExplicitIds);
   const selected = context.entries.filter((entry) => requested === null || requested.has(entry.caseId));
   return {
     selected,

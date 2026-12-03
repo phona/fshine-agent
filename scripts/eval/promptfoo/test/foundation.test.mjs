@@ -742,12 +742,71 @@ test('Sim CLI never executes an explicitly selected disabled case', async () => 
         },
       });
       assert.equal(result.code, 2, result.stderr);
-      assert.match(result.stderr, /没有匹配的用例/);
+      assert.match(result.stderr, /显式用例选择失败/);
+      assert.match(result.stderr, /SIM-09/);
       assert.equal(requestCount(), 0);
       assert.equal(existsSync(outDir), false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+test('explicit built-in selections reject unknown or partially matching IDs before model requests', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    for (const [suite, flag, caseIds, invalidId] of [
+      ['fixed', '--cases', 'E01,E99', 'E99'],
+      ['sim', '--case', 'SIM-FIN-05,SIM-09', 'SIM-09'],
+    ]) {
+      mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+      const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-explicit-selection-'));
+      const outDir = path.join(root, 'report');
+      try {
+        const result = await runProcess(process.execPath, [
+          '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+          '--suite', suite, flag, caseIds, '--trials', '1', '--out-dir', outDir,
+        ], {
+          cwd: REPO_ROOT,
+          env: {
+            ...process.env,
+            LLM_API_BASE_URL: baseUrl,
+            LLM_API_KEY: 'test-only',
+            PROMPTFOO_DISABLE_TELEMETRY: '1',
+            PROMPTFOO_DISABLE_UPDATE: '1',
+          },
+        });
+        assert.equal(result.code, 2, result.stderr);
+        assert.match(result.stderr, /显式用例选择失败/);
+        assert.match(result.stderr, new RegExp(invalidId));
+        assert.equal(requestCount(), 0, `${caseIds} must stop before the valid subset reaches the model`);
+        assert.equal(existsSync(outDir), false);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+test('explicit blocked --list selection is rejected without model requests', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    const result = await runProcess(process.execPath, [
+      '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+      '--suite', 'sim', '--case', 'SIM-09', '--list',
+    ], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        LLM_API_BASE_URL: baseUrl,
+        LLM_API_KEY: 'test-only',
+        PROMPTFOO_DISABLE_TELEMETRY: '1',
+        PROMPTFOO_DISABLE_UPDATE: '1',
+      },
+    });
+    assert.equal(result.code, 2, result.stderr);
+    assert.match(result.stderr, /显式用例选择失败/);
+    assert.match(result.stderr, /SIM-09/);
+    assert.equal(result.stdout, '');
+    assert.equal(requestCount(), 0);
   });
 });
 
@@ -826,6 +885,36 @@ test('exploration suite loader validates its lock and projects Promptfoo case me
   const lock = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/eval/exploration/e05-adjacent/criteria.lock'), 'utf8'));
   assert.equal(context.frozen.criteriaSha256, lock.criteriaSha256);
   assert.equal(context.frozen.casesSha256, lock.casesSha256);
+});
+
+test('exploration explicit unknown IDs fail closed before model requests', async () => {
+  await withModelProbe(async (baseUrl, requestCount) => {
+    mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
+    const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-exploration-selection-'));
+    const outDir = path.join(root, 'report');
+    try {
+      const result = await runProcess(process.execPath, [
+        '--import', 'tsx', path.join(PROMPTFOO_ROOT, 'run.mjs'),
+        '--suite', 'scripts/eval/exploration/e05-adjacent', '--case', 'X01,X99', '--trials', '1', '--out-dir', outDir,
+      ], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          LLM_API_BASE_URL: baseUrl,
+          LLM_API_KEY: 'test-only',
+          PROMPTFOO_DISABLE_TELEMETRY: '1',
+          PROMPTFOO_DISABLE_UPDATE: '1',
+        },
+      });
+      assert.equal(result.code, 2, result.stderr);
+      assert.match(result.stderr, /探索套件存在未知用例 ID/);
+      assert.match(result.stderr, /X99/);
+      assert.equal(requestCount(), 0);
+      assert.equal(existsSync(outDir), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 test('compatibility Sim case modules are YAML projections rather than a second case catalog', async () => {
