@@ -191,20 +191,22 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** 最小挂住网关：call 永不返回，等宿主截断（只认 operation list）。 */
+/**
+ * 最小挂住网关：call 永不返回，等宿主截断（只认 operation list）。
+ * 用 /bin/sh 而不是 Node：execute 会先读清单，120ms 要钉的是 call 超时，
+ * 不能被清单子进程的 Node 启动耗时吞掉（全量并发跑时该启动可能超过 120ms）。
+ */
 function writeHangingGateway(root: string): void {
   mkdirSync(path.join(root, 'bin'), { recursive: true });
-  const script = `#!/usr/bin/env node
-const args = process.argv.slice(2);
-if (args[0] === 'operation' && args[1] === 'list') {
-  process.stdout.write(JSON.stringify({ operations: [{ name: 'stub.hang', access: 'write', args: [] }] }));
-  process.exit(0);
-}
-if (args[0] === 'call') {
-  setInterval(() => {}, 1000);  // 永不返回，等宿主截断
-} else {
-  process.exit(7);
-}
+  const script = `#!/bin/sh
+if [ "$1" = "operation" ] && [ "$2" = "list" ]; then
+  printf '%s\\n' '{"operations":[{"name":"stub.hang","access":"write","args":[]}]}'
+  exit 0
+fi
+if [ "$1" = "call" ]; then
+  exec sleep 60  # 永不返回，等宿主截断
+fi
+exit 7
 `;
   writeFileSync(path.join(root, 'bin', 'stub'), script, { mode: 0o755 });
 }
