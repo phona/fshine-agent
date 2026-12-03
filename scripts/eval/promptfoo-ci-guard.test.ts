@@ -71,6 +71,14 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(pkg.scripts['eval:sim']).toContain('--suite sim');
   });
 
+  it('root eval:sim:smoke is an explicit three-case one-trial selection', () => {
+    const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    expect(pkg.scripts['eval:sim:smoke']).toBe(
+      'npm --prefix scripts/eval/promptfoo run eval -- --suite sim --case SIM-FIN-05,SIM-INT-01,SIM-INT-02 --trials 1',
+    );
+    expect(pkg.scripts['eval:sim']).toBe('npm --prefix scripts/eval/promptfoo run eval -- --suite sim');
+  });
+
   it('compatibility convergence and Sim entrypoints only delegate execution to Promptfoo', () => {
     const convergence = read('scripts/eval/convergence-r1/runner.ts');
     const sim = read('scripts/eval/sim/run-real.ts');
