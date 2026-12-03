@@ -111,10 +111,10 @@ test('CLI parses manual subcommands without changing legacy flag parsing', () =>
   const report = parseArgs(['report', '.runtime/promptfoo/demo']);
   assert.equal(report.command, 'report');
   assert.deepEqual(report.commandArgs, ['.runtime/promptfoo/demo']);
-  const legacy = parseArgs(['--list', '--case', 'E01,E04']);
-  assert.equal(legacy.command, null);
-  assert.equal(legacy.list, true);
-  assert.deepEqual(legacy.caseIds, ['E01', 'E04']);
+  const flagArgs = parseArgs(['--list', '--case', 'E01,E04']);
+  assert.equal(flagArgs.command, null);
+  assert.equal(flagArgs.list, true);
+  assert.deepEqual(flagArgs.caseIds, ['E01', 'E04']);
   assert.throws(() => parseArgs(['unknown']), /未知子命令/);
 });
 
