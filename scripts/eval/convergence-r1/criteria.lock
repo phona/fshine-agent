@@ -1,8 +1,9 @@
 {
   "generatedBy": "node --import tsx scripts/eval/convergence-r1/freeze.ts",
-  "frozenAt": "2026-12-03T02:11:23.069Z",
+  "frozenAt": "2026-12-03T02:34:13.319Z",
   "criteriaSha256": "8d7a00d7d3a5483909fe25d43323314288145ef53742c710c325163a4c842398",
   "casesSha256": "6c685cbf94660a099dc3c220ea4dd6de2086a29a91721f8d24609bc1b64797a5",
+  "catalogSha256": "a2cae770663248f021ac835d4afc546225c6e6f324f04090cfcb4cf186594469",
   "files": {
     "scripts/eval/convergence-r1/criteria.ts": "7ceb7a52bd7a9f2724bca0f74af615c25700761060cafee03d6e8e0916167fea",
     "scripts/eval/convergence-r1/cases.ts": "6b8d4d4a4cfe18b38692292d5b865d69e52ccb6af174664f7e94eb58e3b70255",
