@@ -71,7 +71,31 @@ function lintFixedDefinition(definition, label, errors) {
 }
 
 // 日历词会随执行日期漂移；只检查格式，不判断语义。对话相对时间（刚才/之前）不在此列。
-const CALENDAR_RELATIVE_PATTERN = /大前天|大后天|上个月底|上个月|上周末|上月底|上月|上周|这个月底|这个月|本月|这周末|这周|本周|今天|昨天|明天|前天|后天|下个星期|下星期|下周末|下周|下个月底|下个月|下月底|下月|最近一个月|最近一周|最近七天|近一个月|近一周|月初|月中|月底|月末|周末/g;
+// 相对前缀与日历单位按组合识别，避免每加一个口语词就要再补一条枚举。
+const CALENDAR_RELATIVE_PATTERN = /大前天|大后天|今天|昨天|明天|[上下本这前后](?:个)?(?:月(?:底|末)?|季度|(?:星期|周)(?:末|日)?)|[上下本这前后]几?(?:天|日|年)|最近一个月|最近一周|最近七天|近一个月|近一周|月初|月中|月底|月末|周末/g;
+const CALENDAR_ABSOLUTE_ANCHOR_PATTERN = /^[^\n]{0,24}(?:指|是|为|对应|映射为|：|:)\s*(\d{4}-\d{2}(?:-\d{2})?(?:\/W\d{6})?)/;
+const NEGATED_CALENDAR_ANCHOR_PATTERN = /(?:不|未|非)(?:直接)?(?:指|是|为|对应|映射(?:为)?|等于|代表|表示)|并非|并不/;
+
+/** 只接受肯定映射；同一词出现任一否定映射时 fail-closed，不被另一处正例掩盖。 */
+function hasAffirmativeCalendarAnchor(knowledge, word) {
+  let anchored = false;
+  for (const line of knowledge.split('\n')) {
+    let from = 0;
+    while (from < line.length) {
+      const index = line.indexOf(word, from);
+      if (index === -1) break;
+      const afterWord = line.slice(index + word.length);
+      const match = CALENDAR_ABSOLUTE_ANCHOR_PATTERN.exec(afterWord);
+      if (match !== null) {
+        anchored = true;
+        const dateStart = match[0].indexOf(match[1]);
+        if (NEGATED_CALENDAR_ANCHOR_PATTERN.test(match[0].slice(0, dateStart))) return false;
+      }
+      from = index + word.length;
+    }
+  }
+  return anchored;
+}
 
 function lintSimCalendarFields(caseDef, label, errors) {
   const fields = [
@@ -91,11 +115,8 @@ function lintSimCalendarFields(caseDef, label, errors) {
   for (const [field, value] of fields) {
     if (typeof value !== 'string') continue;
     for (const match of value.matchAll(CALENDAR_RELATIVE_PATTERN)) {
-      // 既有模糊指代评测可以声明当前日期与逐词绝对映射；未声明则 fail-closed。
-      const anchored = hasCurrentDateAnchor && knowledge.split('\n').some((line) => {
-        const escaped = match[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        return line.includes(match[0]) && new RegExp(`${escaped}[^\\n]{0,24}(?:指|是|为|对应|映射为|：|:)\\s*\\d{4}-\\d{2}(?:-\\d{2})?(?:\\/W\\d{6})?`).test(line);
-      });
+      // 既有模糊指代评测可以声明当前日期与逐词绝对映射；未声明或映射被否定则 fail-closed。
+      const anchored = hasCurrentDateAnchor && hasAffirmativeCalendarAnchor(knowledge, match[0]);
       if (!anchored) {
         errors.push(`${label}: ${field} 含日历相对词「${match[0]}」，日历敏感用例必须使用绝对日期`);
       }
