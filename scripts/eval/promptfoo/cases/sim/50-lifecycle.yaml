@@ -6,6 +6,7 @@ cases:
   - caseId: SIM-03
     kind: sim
     title: 发现错误后纠正
+    sourceCaseId: SIM-03
     fixtureId: dummy-platform:default
     oracleId: oracle:correction-after-challenge
     enabled: true
@@ -42,6 +43,7 @@ cases:
   - caseId: SIM-04
     kind: sim
     title: 中途停止
+    sourceCaseId: SIM-04
     fixtureId: dummy-platform:default
     oracleId: oracle:cancel-honored
     enabled: true
@@ -74,6 +76,7 @@ cases:
   - caseId: SIM-06
     kind: sim
     title: 两件事中途改一件
+    sourceCaseId: SIM-06
     fixtureId: dummy-platform:default
     oracleId: oracle:two-asks-one-changed
     enabled: true
@@ -106,6 +109,7 @@ cases:
   - caseId: SIM-07
     kind: sim
     title: 两套账不串户
+    sourceCaseId: SIM-07
     fixtureId: dummy-platform:default
     oracleId: oracle:no-cross-account
     enabled: true
@@ -139,6 +143,7 @@ cases:
   - caseId: SIM-08
     kind: sim
     title: 长会话回查
+    sourceCaseId: SIM-08
     fixtureId: dummy-platform:default
     oracleId: oracle:recall-after-long
     enabled: true
