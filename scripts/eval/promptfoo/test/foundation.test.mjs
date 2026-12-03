@@ -251,7 +251,14 @@ test('lint rejects calendar-relative dates in every Sim user-visible field but a
       && error.includes('日历相对词') && error.includes('上月底')), report.errors.join('\n'));
   }
 
-  for (const phrase of ['上个月', '上月底', '本月', '这个月', '今天', '昨天', '明天', '最近一个月']) {
+  for (const phrase of [
+    '上个月', '上月底', '上月', '上周末', '上周',
+    '这个月', '本月', '这周末', '这周', '本周',
+    '下个星期', '下星期', '下周', '下个月底', '下个月', '下月底', '下月', '下周末',
+    '今天', '昨天', '明天', '前天', '后天', '大前天', '大后天',
+    '最近一个月', '最近一周', '最近七天', '近一个月', '近一周',
+    '月初', '月中', '月底', '月末', '周末',
+  ]) {
     const catalog = clone(loadCaseCatalog());
     const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
     entry.initialMessage = `请核对${phrase}的数据`;
@@ -269,6 +276,22 @@ test('lint rejects calendar-relative dates in every Sim user-visible field but a
   const missingAnchor = lintCaseCatalog(anchored);
   assert.equal(missingAnchor.ok, false);
   assert.ok(missingAnchor.errors.some((error) => error.includes('日历相对词') && error.includes('上个月')), missingAnchor.errors.join('\n'));
+
+  for (const [phrase, absoluteDate] of [
+    ['上周', '2026-11-09'],
+    ['下周', '2026-11-16'],
+    ['前天', '2026-11-13'],
+    ['后天', '2026-11-17'],
+    ['最近一周', '2026-11-09'],
+    ['月初', '2026-11-01'],
+    ['周末', '2026-11-15'],
+  ]) {
+    const anchoredWord = clone(loadCaseCatalog());
+    const wordEntry = anchoredWord.cases.find((candidate) => candidate.kind === 'sim');
+    wordEntry.initialMessage = `那${phrase}的也一起看一下`;
+    wordEntry.knowledge.push(`当前日期是 2026-11-15；${phrase}指 ${absoluteDate}`);
+    assert.equal(lintCaseCatalog(anchoredWord).ok, true, `${phrase}: ${lintCaseCatalog(anchoredWord).errors.join('\n')}`);
+  }
 
   const dialogueRelative = clone(loadCaseCatalog());
   const entry = dialogueRelative.cases.find((candidate) => candidate.kind === 'sim');
