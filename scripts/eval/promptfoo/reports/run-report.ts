@@ -1,4 +1,4 @@
-import { orderedCatalogDocuments, type CaseCatalog } from './manual.ts';
+import { orderedCatalogDocuments, type CaseCatalog } from './manual';
 
 type SummaryRow = {
   readonly caseId: string;
