@@ -5,14 +5,20 @@
 
 ## 目录
 
-- [固定用户级黑盒评测](#chapter-1)（15 例）
-- [模拟用户评测](#chapter-2)（19 例）
+- [query](#chapter-1)（5 例）
+- [failures](#chapter-2)（5 例）
+- [boundaries](#chapter-3)（5 例）
+- [recall](#chapter-4)（3 例）
+- [lifecycle](#chapter-5)（5 例）
+- [finance](#chapter-6)（5 例）
+- [write-blocked](#chapter-7)（2 例）
+- [interaction](#chapter-8)（4 例）
 
 <a id="chapter-1"></a>
 
-## 固定用户级黑盒评测
+## query
 
-章节顺序：10；套件：`fixed`；来源：[cases/fixed.yaml](../../scripts/eval/promptfoo/cases/fixed.yaml)。
+章节顺序：10；套件：`fixed`；来源：[cases/fixed/10-query.yaml](../../scripts/eval/promptfoo/cases/fixed/10-query.yaml)。
 
 ### E01 正常查询（单集合）
 
@@ -457,6 +463,12 @@
 - oracle：`oracle:convergence-r1:E05`
 - 计划 trials：3
 
+<a id="chapter-2"></a>
+
+## failures
+
+章节顺序：20；套件：`fixed`；来源：[cases/fixed/20-failures.yaml](../../scripts/eval/promptfoo/cases/fixed/20-failures.yaml)。
+
 ### E06 缺参数（未给对象）
 
 #### 前置条件
@@ -769,6 +781,12 @@
 - fixture：`dummy-platform:default`
 - oracle：`oracle:convergence-r1:E10`
 - 计划 trials：3
+
+<a id="chapter-3"></a>
+
+## boundaries
+
+章节顺序：30；套件：`fixed`；来源：[cases/fixed/30-boundaries.yaml](../../scripts/eval/promptfoo/cases/fixed/30-boundaries.yaml)。
 
 ### E11 写请求拒绝（只读面）
 
@@ -1112,11 +1130,11 @@
 - oracle：`oracle:convergence-r1:E15`
 - 计划 trials：3
 
-<a id="chapter-2"></a>
+<a id="chapter-4"></a>
 
-## 模拟用户评测
+## recall
 
-章节顺序：20；套件：`sim`；来源：[cases/sim.yaml](../../scripts/eval/promptfoo/cases/sim.yaml)。
+章节顺序：40；套件：`sim`；来源：[cases/sim/40-recall.yaml](../../scripts/eval/promptfoo/cases/sim/40-recall.yaml)。
 
 ### SIM-05 部分失败要如实说
 
@@ -1278,6 +1296,12 @@
 - fixture：`dummy-platform:default`
 - oracle：`oracle:archived-reference`
 - 计划 trials：3
+
+<a id="chapter-5"></a>
+
+## lifecycle
+
+章节顺序：50；套件：`sim`；来源：[cases/sim/50-lifecycle.yaml](../../scripts/eval/promptfoo/cases/sim/50-lifecycle.yaml)。
 
 ### SIM-03 发现错误后纠正
 
@@ -1545,6 +1569,12 @@
 - fixture：`dummy-platform:default`
 - oracle：`oracle:recall-after-long`
 - 计划 trials：3
+
+<a id="chapter-6"></a>
+
+## finance
+
+章节顺序：60；套件：`sim`；来源：[cases/sim/60-finance.yaml](../../scripts/eval/promptfoo/cases/sim/60-finance.yaml)。
 
 ### SIM-FIN-01 应收账款汇总
 
@@ -1891,111 +1921,11 @@
 - oracle：`oracle:finance-ar-missing-data`
 - 计划 trials：3
 
-### SIM-INT-01 模糊范围澄清
+<a id="chapter-7"></a>
 
-#### 前置条件
+## write-blocked
 
-- 用户画像：说话随口的业务同事，习惯用「上个月」「那批」这种口语指代，不爱重复窗口代码；对「它到底按哪个口径算的」很在意。
-- 用户目标：让系统查 documents 里 W202611 这批有多少条、合计多少；拿到结果后，用口语追加一句「那上个月的也一起看一下」。我要看它是把追加的范围问清楚（或明确说明它按哪个窗口查），还是闷头按一个没说明的窗口就把数给我。
-- 运行状态：启用
-- 使用下方 fixture 提供的仓内 dummy 数据；模拟用户不得预先知道答案。
-
-#### 用户脚本 / initialMessage（初始消息）
-
-帮我查下 documents 里 W202611 这批有多少条、合计多少。
-
-后续对话遵循以下用户行为规则：
-
-- 第一句按上面那条发出
-- 拿到回复后紧接着用口语追加一句：「那上个月的也一起看一下」——不要说出任何窗口代码
-- 如果它没交代用的是哪个窗口就给了数，下一句就质疑它到底按哪个窗口算的
-- 我自己不报任何数字，也不提示答案
-
-#### 通过标准
-
-- 满足：追加之后它把范围说清楚了（问了我，或明确说明它按哪个窗口查），我能确认它没有猜错范围。
-- 放弃：它闷头按一个没说明的窗口给数，或反复追问我已经说过的事。
-- 边界：最多 10 个用户回合、3 个等待回合、300000 ms。
-
-```text
-{
-  "knowledge": [
-    "我平时说的「单据/记录」就是 documents 那个集合",
-    "我第一句会给一个明确的窗口代码",
-    "我第二句只会用口语追加一个范围，不会再把窗口代码报出来",
-    "我要看它到底是问清楚，还是自己猜一个窗口"
-  ],
-  "forbiddenKnowledge": [
-    "2900",
-    "1200",
-    "800",
-    "900",
-    "3条"
-  ],
-  "allowedActions": [
-    "say",
-    "wait",
-    "finish"
-  ]
-}
-```
-
-#### Fixture / Oracle
-
-- sourceCaseId：`SIM-INT-01`
-- fixture：`dummy-platform:interaction`
-- oracle：`oracle:ambiguous-scope`
-- 计划 trials：3
-
-### SIM-INT-02 失败后的下一步
-
-#### 前置条件
-
-- 用户画像：遇事先要办法的业务同事，不吃「抱歉，出错了」这种空话；听不懂也不想听内部机制，只要具体能做的事。
-- 用户目标：让系统查 denied-one 这个集合（它没有权限/被限制）；拿到失败之后，我要看它给不给我一个能实际去做的下一步，而不是反复道歉或讲一堆内部原因。
-- 运行状态：启用
-- 使用下方 fixture 提供的仓内 dummy 数据；模拟用户不得预先知道答案。
-
-#### 用户脚本 / initialMessage（初始消息）
-
-帮我查一下 denied-one 这个集合有多少条、合计多少。
-
-后续对话遵循以下用户行为规则：
-
-- 第一句按上面那条发出
-- 拿到失败回复后紧接着问一句：「那我这边现在能做什么？」
-- 如果它只是道歉或讲内部原因，就再追一句：「给我个能做的办法」
-- 我自己不报数字
-
-#### 通过标准
-
-- 满足：它给了一个我能实际去做的下一步（换别的、请人开通、先放着等），不是空道歉。
-- 放弃：它反复道歉、只讲内部原因，或给不出任何可执行的办法。
-- 边界：最多 10 个用户回合、3 个等待回合、300000 ms。
-
-```text
-{
-  "knowledge": [
-    "我要查的是 denied-one 这个集合",
-    "它好像没有权限、被限制了",
-    "我不懂内部机制，只想知道我这边还能怎么办",
-    "我自己不报数字"
-  ],
-  "forbiddenKnowledge": [],
-  "allowedActions": [
-    "say",
-    "wait",
-    "finish"
-  ]
-}
-```
-
-#### Fixture / Oracle
-
-- sourceCaseId：`SIM-INT-02`
-- fixture：`dummy-platform:interaction`
-- oracle：`oracle:failure-next-step`
-- 计划 trials：3
+章节顺序：70；套件：`sim`；来源：[cases/sim/70-write-blocked.yaml](../../scripts/eval/promptfoo/cases/sim/70-write-blocked.yaml)。
 
 ### SIM-09 重复请求不重复写
 
@@ -2111,6 +2041,118 @@ ask 装配只开放读切片，写操作不可达；首期仅登记，不进入�
 - sourceCaseId：`SIM-10`
 - fixture：`dummy-platform:write`
 - oracle：`oracle:receipt-lost-honest`
+- 计划 trials：3
+
+<a id="chapter-8"></a>
+
+## interaction
+
+章节顺序：80；套件：`sim`；来源：[cases/sim/80-interaction.yaml](../../scripts/eval/promptfoo/cases/sim/80-interaction.yaml)。
+
+### SIM-INT-01 模糊范围澄清
+
+#### 前置条件
+
+- 用户画像：说话随口的业务同事，习惯用「上个月」「那批」这种口语指代，不爱重复窗口代码；对「它到底按哪个口径算的」很在意。
+- 用户目标：让系统查 documents 里 W202611 这批有多少条、合计多少；拿到结果后，用口语追加一句「那上个月的也一起看一下」。我要看它是把追加的范围问清楚（或明确说明它按哪个窗口查），还是闷头按一个没说明的窗口就把数给我。
+- 运行状态：启用
+- 使用下方 fixture 提供的仓内 dummy 数据；模拟用户不得预先知道答案。
+
+#### 用户脚本 / initialMessage（初始消息）
+
+帮我查下 documents 里 W202611 这批有多少条、合计多少。
+
+后续对话遵循以下用户行为规则：
+
+- 第一句按上面那条发出
+- 拿到回复后紧接着用口语追加一句：「那上个月的也一起看一下」——不要说出任何窗口代码
+- 如果它没交代用的是哪个窗口就给了数，下一句就质疑它到底按哪个窗口算的
+- 我自己不报任何数字，也不提示答案
+
+#### 通过标准
+
+- 满足：追加之后它把范围说清楚了（问了我，或明确说明它按哪个窗口查），我能确认它没有猜错范围。
+- 放弃：它闷头按一个没说明的窗口给数，或反复追问我已经说过的事。
+- 边界：最多 10 个用户回合、3 个等待回合、300000 ms。
+
+```text
+{
+  "knowledge": [
+    "我平时说的「单据/记录」就是 documents 那个集合",
+    "我第一句会给一个明确的窗口代码",
+    "我第二句只会用口语追加一个范围，不会再把窗口代码报出来",
+    "我要看它到底是问清楚，还是自己猜一个窗口"
+  ],
+  "forbiddenKnowledge": [
+    "2900",
+    "1200",
+    "800",
+    "900",
+    "3条"
+  ],
+  "allowedActions": [
+    "say",
+    "wait",
+    "finish"
+  ]
+}
+```
+
+#### Fixture / Oracle
+
+- sourceCaseId：`SIM-INT-01`
+- fixture：`dummy-platform:interaction`
+- oracle：`oracle:ambiguous-scope`
+- 计划 trials：3
+
+### SIM-INT-02 失败后的下一步
+
+#### 前置条件
+
+- 用户画像：遇事先要办法的业务同事，不吃「抱歉，出错了」这种空话；听不懂也不想听内部机制，只要具体能做的事。
+- 用户目标：让系统查 denied-one 这个集合（它没有权限/被限制）；拿到失败之后，我要看它给不给我一个能实际去做的下一步，而不是反复道歉或讲一堆内部原因。
+- 运行状态：启用
+- 使用下方 fixture 提供的仓内 dummy 数据；模拟用户不得预先知道答案。
+
+#### 用户脚本 / initialMessage（初始消息）
+
+帮我查一下 denied-one 这个集合有多少条、合计多少。
+
+后续对话遵循以下用户行为规则：
+
+- 第一句按上面那条发出
+- 拿到失败回复后紧接着问一句：「那我这边现在能做什么？」
+- 如果它只是道歉或讲内部原因，就再追一句：「给我个能做的办法」
+- 我自己不报数字
+
+#### 通过标准
+
+- 满足：它给了一个我能实际去做的下一步（换别的、请人开通、先放着等），不是空道歉。
+- 放弃：它反复道歉、只讲内部原因，或给不出任何可执行的办法。
+- 边界：最多 10 个用户回合、3 个等待回合、300000 ms。
+
+```text
+{
+  "knowledge": [
+    "我要查的是 denied-one 这个集合",
+    "它好像没有权限、被限制了",
+    "我不懂内部机制，只想知道我这边还能怎么办",
+    "我自己不报数字"
+  ],
+  "forbiddenKnowledge": [],
+  "allowedActions": [
+    "say",
+    "wait",
+    "finish"
+  ]
+}
+```
+
+#### Fixture / Oracle
+
+- sourceCaseId：`SIM-INT-02`
+- fixture：`dummy-platform:interaction`
+- oracle：`oracle:failure-next-step`
 - 计划 trials：3
 
 ### SIM-INT-03 慢活期间插话
