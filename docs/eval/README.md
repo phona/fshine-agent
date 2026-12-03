@@ -2,19 +2,20 @@
 
 > 状态：现行。三类入口、判据冻结与预注册先写死是硬纪律；过程读数与三轴报告不在此页（见 `docs/product/business-coverage.md`）。
 > 最后核对：2026-12-03（Promptfoo 接管 eval 编排/报告；产品 Runtime 与冻结判据不变）。
-> 上游指针：`package.json:16-22`（npm 入口）、`scripts/eval/eval-gate.mjs`（通过率门）、`scripts/eval/convergence-r1/criteria.ts`（冻结判据本体）、`docs/history/long-session-prereg.md`（长会话预注册，已归档）、`docs/history/long-session-coverage.md`（轨道覆盖台账，已归档）。
+> 上游指针：`package.json:16-23`（npm 入口）、`scripts/eval/eval-gate.mjs`（通过率门）、`scripts/eval/convergence-r1/criteria.ts`（冻结判据本体）、`docs/history/long-session-prereg.md`（长会话预注册，已归档）、`docs/history/long-session-coverage.md`（轨道覆盖台账，已归档）。
 
 ## 一、三类入口
 
 | 入口 | 命令 | 判定与退出码 |
 | --- | --- | --- |
 | 用户级黑盒 `eval:user` | `npm run eval:user`（`package.json:17`） | 真模型 + 仓内 dummy，与 `ask` 同源装配；根入口委派隔离的 `scripts/eval/promptfoo`，E01–E15 共 15 例。Promptfoo **只接管编排/报告**；verdict 与失败码仍由 convergence-r1 冻结 Oracle 产出，不重建产品 Runtime、不复制第二份判据。0=无 FAIL，1=有 FAIL/BLOCKED/assertion 失败，2=infra/INCONCLUSIVE |
-| 模拟用户 `eval:sim` | `npm run eval:sim`（`package.json:18`） | 真模型 + 仓内 dummy；根入口委派同一 Promptfoo provider，用例唯一源为 `scripts/eval/promptfoo/cases/sim/*.yaml`。enabled 用例执行，blocked 用例保留登记；退出码同上 |
-| 确定性面 `eval:cap01` | `npm run eval:cap01`（`package.json:19`） | 零真模型/零网络/零真渠道；8 面串行（`scripts/eval/cap01/run-all.ts:34-43`），每面子进程退出码即结论，汇总 `summary.json`（`:98-99`） |
+| 模拟用户 `eval:sim` | `npm run eval:sim`（`package.json:18`） | 真模型 + 仓内 dummy；根入口委派同一 Promptfoo provider，用例唯一源为 `scripts/eval/promptfoo/cases/sim/*.yaml`。无参选择全部 enabled 用例，受 `SAMPLE_HARD_CAP=12` 约束；超限在发请求前退出 2，错误信息给出 smoke 命令。blocked 用例保留登记；退出码同上 |
+| 模拟用户冒烟 `eval:sim:smoke` | `npm run eval:sim:smoke`（`package.json:19`） | 真模型 + 仓内 dummy；固定选择 SIM-FIN-05、SIM-INT-01、SIM-INT-02，各 1 trial，共 3 样本；用于先验证接线，不改变 `eval:sim` 的全量选择或 12 样本硬停 |
+| 确定性面 `eval:cap01` | `npm run eval:cap01`（`package.json:20`） | 零真模型/零网络/零真渠道；8 面串行（`scripts/eval/cap01/run-all.ts:34-43`），每面子进程退出码即结论，汇总 `summary.json`（`:98-99`） |
 | 渠道级 wecom-sim | `node --import tsx scripts/eval/wecom-sim/run.ts`（`scripts/eval/wecom-sim/run.ts:4`） | 真 createServer + dummy + 假企微 SDK；判定全来自 vitest 用例，任一失败退出码非 0（`:6-9`） |
 
 - F 组钉写确认（提案零写入 → 确认后 commit 可读回 → 二次确认只执行一次，`scripts/eval/wecom-sim/cases-f-write.test.ts:5-8`）；G 组钉后台受理与查询不重执行（`scripts/eval/wecom-sim/cases-g-task.test.ts:7-10`）。
-- 补充入口 `eval:bizprobe` / `eval:bizbatch2` / `eval:bizbatch3`（`package.json:20-22`）；infra 门缺 key / 锁不符 → `exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:188-194`）。
+- 补充入口 `eval:bizprobe` / `eval:bizbatch2` / `eval:bizbatch3`（`package.json:21-23`）；infra 门缺 key / 锁不符 → `exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:188-194`）。
 - 现行用例集以 `scripts/eval/promptfoo/cases/fixed/*.yaml` 与 `scripts/eval/promptfoo/cases/sim/*.yaml` 为唯一可执行源，分别覆盖 E01–E15 与 SIM 系列；旧 TS 只保留 YAML 投影兼容层。旧「12 例 / 14 例」是扩样过程中的历史读数，不再作为 workflow 计划；workflow 独立预期集与全样本守卫见 `scripts/eval/promptfoo-ci-guard.test.ts`。
 - CI 边界：主 `ci.yml` 仍只执行 typecheck + Vitest，不安装 Promptfoo；根级 `scripts/eval/catalog-guard.test.ts` 用根依赖 `yaml` 检查章节文档、Sim 真值卫生与冻结目录，eval workflow 在根 `npm ci` 后执行 `npm --prefix scripts/eval/promptfoo ci`。人工阅读入口为 `docs/eval/manual.md`，新增/修改用例前先读 `docs/eval/case-authoring.md`；手册由章节 YAML 生成，不是第二份用例源。
 ## 二、判据与 criteria.lock 冻结纪律
