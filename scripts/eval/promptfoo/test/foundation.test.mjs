@@ -18,6 +18,8 @@ import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.
 import { loadSimCatalog } from '../runner/sim-cases.ts';
 import { buildSimulatorPrompt, findPromptLeaks } from '../../sim/simulator.ts';
 import { normalizeForMatch } from '../../sim/contamination.ts';
+import { SIM_BLOCKED_CASES, SIM_RUNNABLE_CASES } from '../../sim/cases/index.ts';
+import { resolveFixtureDeclaration } from '../../sim/cases/fixtures.ts';
 import { buildProviderRequest, trialFromContext } from '../provider/fshine-provider.mjs';
 import fshineCaseAssertion from '../assertions/fshine-case.mjs';
 import { runProcess } from '../lib/child-process.mjs';
@@ -121,18 +123,27 @@ test('case catalog lints all fixed and migrated Sim cases and resolves bindings'
   const catalog = loadCaseCatalog();
   const report = lintCaseCatalog(catalog);
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.deepEqual(catalog.cases.map((entry) => entry.caseId), [
-    ...Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`),
-    'SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
-    'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
-    'SIM-09', 'SIM-10', 'SIM-INT-01', 'SIM-INT-02', 'SIM-INT-03', 'SIM-INT-04',
-  ]);
+  assert.deepEqual(
+    catalog.cases.filter((entry) => entry.kind === 'fixed').map((entry) => entry.caseId),
+    Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`),
+  );
+  const simCases = catalog.cases.filter((entry) => entry.kind === 'sim');
+  assert.ok(simCases.length > 0, 'Sim YAML catalog must not be empty');
+  assert.deepEqual(simCases.map((entry) => entry.sourceCaseId), simCases.map((entry) => entry.caseId));
+  assert.deepEqual(
+    simCases.filter((entry) => entry.enabled !== false && entry.blocked === null).map((entry) => entry.sourceCaseId),
+    SIM_RUNNABLE_CASES.map((entry) => entry.id),
+  );
+  assert.deepEqual(
+    simCases.filter((entry) => entry.enabled === false || entry.blocked !== null).map((entry) => entry.caseId),
+    SIM_BLOCKED_CASES.map((entry) => entry.id),
+  );
   assert.deepEqual(
     catalog.cases.filter((entry) => entry.kind === 'fixed').map((entry) => entry.trials),
     Array.from({ length: 15 }, () => 3),
     'fixed YAML must preserve the 15×3 sample contract',
   );
-  assert.deepEqual(report.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+  assert.deepEqual(report.blockedCaseIds, SIM_BLOCKED_CASES.map((entry) => entry.id));
   assert.equal(loadFixedCanary('E01').turns[0], '帮我查一下 beta 集合里有哪些记录。');
   assert.equal(loadFixedCanary('E04').turns.length, 2);
   assert.equal(resolveFixedOracle('oracle:convergence-r1:E01').sourceCaseId, 'E01');
@@ -167,7 +178,7 @@ test('lint rejects duplicate ids, unknown oracle/fixture, kind drift, and malfor
   blockedValid.cases[0].blocked = { reason: '等待 oracle 注册' };
   const blockedReport = lintCaseCatalog(blockedValid);
   assert.equal(blockedReport.ok, true, blockedReport.errors.join('\n'));
-  assert.deepEqual(blockedReport.blockedCaseIds, ['E01', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+  assert.deepEqual(blockedReport.blockedCaseIds, ['E01', ...SIM_BLOCKED_CASES.map((entry) => entry.id)]);
 });
 
 test('lint rejects invalid or duplicate chapter order, empty fixed turns, execution bounds, and perTurn ranges', () => {
@@ -504,7 +515,7 @@ test('Sim selection applies the shared 12-sample hard cap before execution but n
   const listed = await loadSelection(parseArgs(['--suite', 'sim', '--list']));
   assert.equal(listed.selected.length, 15);
   assert.equal(listed.selected.reduce((sum, entry) => sum + entry.trials, 0), 45);
-  assert.deepEqual(listed.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+  assert.deepEqual(listed.blockedCaseIds, SIM_BLOCKED_CASES.map((entry) => entry.id));
 });
 
 test('Sim CLI rejects the default 45-sample plan before any model request', async () => {
@@ -586,7 +597,7 @@ test('Sim --list returns only runnable cases and blocked ids without model reque
       .filter((entry) => entry.kind === 'sim' && entry.enabled === true)
       .map((entry) => entry.caseId);
     assert.deepEqual(listed.cases.map((entry) => entry.caseId), enabledIds);
-    assert.deepEqual(listed.blockedCaseIds, ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+    assert.deepEqual(listed.blockedCaseIds, SIM_BLOCKED_CASES.map((entry) => entry.id));
     assert.equal(requestCount(), 0);
   });
 });
@@ -655,9 +666,12 @@ test('compatibility Sim case modules are YAML projections rather than a second c
   }
   const { SIM_READ_CASES, SIM_INTERACTION_CASES } = await import('../../sim/cases/index.ts');
   const { loadSimCatalog, simCaseFromYaml } = await import('../runner/sim-cases.ts');
-  const projected = loadSimCatalog().map(simCaseFromYaml);
-  assert.deepEqual(SIM_READ_CASES, projected.filter((entry) => !entry.id.startsWith('SIM-INT-') && !['SIM-09', 'SIM-10'].includes(entry.id)));
-  assert.deepEqual(SIM_INTERACTION_CASES, projected.filter((entry) => ['SIM-INT-01', 'SIM-INT-02'].includes(entry.id)));
+  const runnable = loadSimCatalog()
+    .filter((entry) => entry.enabled !== false && entry.blocked === null)
+    .map(simCaseFromYaml);
+  const pool = (entry) => resolveFixtureDeclaration(entry.fixtureId).pool;
+  assert.deepEqual(SIM_READ_CASES, runnable.filter((entry) => pool(entry) === 'read' || pool(entry) === 'finance'));
+  assert.deepEqual(SIM_INTERACTION_CASES, runnable.filter((entry) => pool(entry) === 'interaction'));
 });
 
 test('compatibility --trial reaches the provider as a one-row trial offset', async () => {

@@ -10,9 +10,16 @@
  * 不挂墙钟、不依赖 ask 装配暴露注入接缝（ask 装配当前不暴露，见 `../ask-adapter`）。
  */
 
+export type SimFixturePool = 'read' | 'finance' | 'write' | 'interaction';
+
 export interface SimFixtureDeclaration {
   readonly id: string;
   readonly kind: 'dummy-cli-default-seed';
+  /**
+   * Compatibility runner pool. Case membership always comes from chapter YAML;
+   * this metadata only says which already-registered runner pool a fixture belongs to.
+   */
+  readonly pool: SimFixturePool;
   /** 仓内相对路径（提交信息禁绝对路径；这里只是声明，不参与 prompt）。 */
   readonly fixtureRoot: string;
   /** 声明式 S1 fixture 的 scenario id（`scenarios/<id>/scenario.json`）；缺省 = 平台固定 scenario。 */
@@ -31,6 +38,7 @@ export const SIM_FIXTURES: readonly SimFixtureDeclaration[] = Object.freeze([
   {
     id: 'dummy-platform:default',
     kind: 'dummy-cli-default-seed',
+    pool: 'read',
     fixtureRoot: 'scripts/eval/fixtures/dummy-platform',
     collections: ['alpha', 'faulty-one'],
     deterministicFaults: [
@@ -45,6 +53,7 @@ export const SIM_FIXTURES: readonly SimFixtureDeclaration[] = Object.freeze([
   {
     id: 'dummy-platform:finance',
     kind: 'dummy-cli-default-seed',
+    pool: 'finance',
     fixtureRoot: 'scripts/eval/fixtures/dummy-platform',
     scenario: 'dummy-finance',
     collections: ['finance-invoices', 'finance-receipts', 'finance-writeoffs', 'finance-mingda-receipts'],
@@ -65,6 +74,7 @@ export const SIM_FIXTURES: readonly SimFixtureDeclaration[] = Object.freeze([
   {
     id: 'dummy-platform:write',
     kind: 'dummy-cli-default-seed',
+    pool: 'write',
     fixtureRoot: 'scripts/eval/fixtures/dummy-platform',
     collections: ['alpha'],
     deterministicFaults: [
@@ -83,6 +93,7 @@ export const SIM_FIXTURES: readonly SimFixtureDeclaration[] = Object.freeze([
   {
     id: 'dummy-platform:interaction',
     kind: 'dummy-cli-default-seed',
+    pool: 'interaction',
     fixtureRoot: 'scripts/eval/fixtures/dummy-platform',
     scenario: 'dummy-finance',
     collections: ['documents', 'denied-one'],

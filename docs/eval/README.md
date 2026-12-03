@@ -1,7 +1,7 @@
 # 评测口径（eval）
 
 > 状态：现行。三类入口、判据冻结与预注册先写死是硬纪律；过程读数与三轴报告不在此页（见 `docs/product/business-coverage.md`）。
-> 最后核对：2026-12-02（Promptfoo 接管 eval 编排/报告；产品 Runtime 与冻结判据不变）。
+> 最后核对：2026-12-03（Promptfoo 接管 eval 编排/报告；产品 Runtime 与冻结判据不变）。
 > 上游指针：`package.json:16-22`（npm 入口）、`scripts/eval/eval-gate.mjs`（通过率门）、`scripts/eval/convergence-r1/criteria.ts`（冻结判据本体）、`docs/history/long-session-prereg.md`（长会话预注册，已归档）、`docs/history/long-session-coverage.md`（轨道覆盖台账，已归档）。
 
 ## 一、三类入口
@@ -16,7 +16,7 @@
 - F 组钉写确认（提案零写入 → 确认后 commit 可读回 → 二次确认只执行一次，`scripts/eval/wecom-sim/cases-f-write.test.ts:5-8`）；G 组钉后台受理与查询不重执行（`scripts/eval/wecom-sim/cases-g-task.test.ts:7-10`）。
 - 补充入口 `eval:bizprobe` / `eval:bizbatch2` / `eval:bizbatch3`（`package.json:20-22`）；infra 门缺 key / 锁不符 → `exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:188-194`）。
 - 现行用例集以 `scripts/eval/promptfoo/cases/fixed/*.yaml` 与 `scripts/eval/promptfoo/cases/sim/*.yaml` 为唯一可执行源，分别覆盖 E01–E15 与 SIM 系列；旧 TS 只保留 YAML 投影兼容层。旧「12 例 / 14 例」是扩样过程中的历史读数，不再作为 workflow 计划；workflow 独立预期集与全样本守卫见 `scripts/eval/promptfoo-ci-guard.test.ts`。
-- CI 边界：主 `ci.yml` 仍只执行 typecheck + Vitest，不安装 Promptfoo；根级 `scripts/eval/catalog-guard.test.ts` 用根依赖 `yaml` 检查章节文档与冻结目录，eval workflow 在根 `npm ci` 后执行 `npm --prefix scripts/eval/promptfoo ci`。人工阅读入口为 `docs/eval/manual.md`，新增/修改用例前先读 `docs/eval/case-authoring.md`；手册由章节 YAML 生成，不是第二份用例源。
+- CI 边界：主 `ci.yml` 仍只执行 typecheck + Vitest，不安装 Promptfoo；根级 `scripts/eval/catalog-guard.test.ts` 用根依赖 `yaml` 检查章节文档、Sim 真值卫生与冻结目录，eval workflow 在根 `npm ci` 后执行 `npm --prefix scripts/eval/promptfoo ci`。人工阅读入口为 `docs/eval/manual.md`，新增/修改用例前先读 `docs/eval/case-authoring.md`；手册由章节 YAML 生成，不是第二份用例源。
 ## 二、判据与 criteria.lock 冻结纪律
 
 - 冻结：`node --import tsx scripts/eval/convergence-r1/freeze.ts` 重算 `criteriaSha256`/`casesSha256`、可执行目录 `catalogSha256` 与逐文件哈希写入 `criteria.lock`（`scripts/eval/convergence-r1/freeze.ts:22-52`）。目录哈希排除 `chapter`/`order`/`title` 与文档拆分差异；只改手册元数据不要求重新冻结。

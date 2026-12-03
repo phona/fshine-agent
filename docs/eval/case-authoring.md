@@ -14,6 +14,7 @@
 - 每例必填 `caseId`、`title`、`sourceCaseId`、`fixtureId`、`oracleId`、`trials`、`blocked`；章节文件必有 `schemaVersion: 2`、`suite`、`chapter`、`order`。
 - fixed 的 `definition.turns` 写用户会说的话；`expected`、`hardAnchors`、`weakNotes` 是判定输入，不是提示词。不要写内部协议、UUID、工具名或让用户背系统结构。
 - sim 写 `goal`、`persona`、`initialMessage`、`behaviorRules`、`terminal`；`forbiddenKnowledge` 防止模拟用户泄露答案，`limits` 防止无限对话。
+- Sim 兼容跑批目录由 fixture 的 `pool` 声明派生（`read` / `finance` / `write` / `interaction`），章节名与 caseId 不写进 TS；新增或改名章节无需改目录测试。
 - 暂时不能跑就保留登记：`blocked.reason` 写清原因；`enabled: false` 的 sim 还要写 `blockedBy`。不要删失败样例来凑绿。
 - 文本锚点只做格式/泄漏的下限检查；语义判定沿用 oracle，不用关键词正则判「成功/失败/拒绝/编造」。
 
@@ -39,6 +40,6 @@ node --import tsx scripts/eval/promptfoo/run.mjs report .runtime/promptfoo/<run-
 
 ## 4. 新 oracle 与 fixed 冻结
 
-- 复用 oracle：不新增 TS 测试，跑 lint/manual check 即可证明声明和绑定有效；行为通过率仍由真实运行决定。
+- 复用 oracle：不新增 TS 测试，跑 lint/manual check 即可证明声明和绑定有效；`scripts/eval/sim/cases/cases.test.ts` 按 YAML 共享遍历目录、形状、夹具与真值契约，行为通过率仍由真实运行决定。
 - 新 oracle：至少三类用例——**正控**（真实达标必须 PASS）、**负控**（真实错误必须 FAIL）、**反向绊线**（故意破坏 oracle 必须红）。另加一条模型走岔路用例：错协议/错参数/重复提交至少一种，断言用户有可执行下一步、任务不误判终态、执行层不反复被打、用户界面不露内部词。把失败形态、机械判据和误伤边界写清；没有负例不许加文本锚点。
 - fixed 新增或改动可执行定义会影响 `criteria.lock` 的 `casesSha256`（`scripts/eval/promptfoo/runner/fixed.ts:44-53`）：先完成 canary 投影与 oracle 绑定，再按需运行 `node --import tsx scripts/eval/convergence-r1/freeze.ts`，确认锁变化只来自本次预期变更；旧批次的锁和结果不得回写。仅改标题/章节等手册元数据不需要 freeze。

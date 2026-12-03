@@ -5,6 +5,7 @@ import {
   type SimCase,
   type SimInjection,
 } from '../../sim/case';
+import { resolveFixtureDeclaration, type SimFixturePool } from '../../sim/cases/fixtures';
 import { loadCaseDocuments } from '../lib/paths.mjs';
 
 export interface SimCaseDefinition {
@@ -42,21 +43,38 @@ interface SimChapterDocument {
   readonly cases: SimCaseDefinition[];
 }
 
-interface SimCatalogItem {
-  readonly chapter: string;
-  readonly order: number;
+export interface SimDirectoryItem {
   readonly entry: SimCaseDefinition;
   readonly caseDef: SimCase;
+  readonly pool: SimFixturePool;
 }
 
-function loadSimChapters(): SimChapterDocument[] {
-  return loadCaseDocuments<SimChapterDocument>()
+interface SimCatalogItem extends SimDirectoryItem {
+  readonly chapter: string;
+  readonly order: number;
+}
+
+export interface SimDirectories {
+  readonly simCases: readonly SimCase[];
+  readonly readScenarioCases: readonly SimCase[];
+  readonly writeCases: readonly SimCase[];
+  readonly financeCases: readonly SimCase[];
+  readonly interactionCases: readonly SimCase[];
+  readonly runnableCases: readonly SimCase[];
+  readonly readCases: readonly SimCase[];
+  readonly allCases: readonly SimCase[];
+  readonly blockedCases: readonly SimCase[];
+  readonly interactionBlockedCases: readonly BlockedInteractionCase[];
+}
+
+function loadSimChapters(root?: string): SimChapterDocument[] {
+  return loadCaseDocuments<SimChapterDocument>(root)
     .filter(({ document }) => document.suite === 'sim')
     .map(({ document }) => document);
 }
 
-export function loadSimCatalog(): SimCaseDefinition[] {
-  return loadSimChapters().flatMap((document) => document.cases);
+export function loadSimCatalog(root?: string): SimCaseDefinition[] {
+  return loadSimChapters(root).flatMap((document) => document.cases);
 }
 
 /** Project one YAML entry into the existing SimCase shape without copying data. */
@@ -84,28 +102,62 @@ export function simCaseFromYaml(caseDef: SimCaseDefinition): SimCase {
   return projected;
 }
 
-function loadCatalogItems(): SimCatalogItem[] {
-  return loadSimChapters().flatMap((document) => document.cases.map((entry) => ({
+function loadCatalogItems(root?: string): SimCatalogItem[] {
+  return loadSimChapters(root).flatMap((document) => document.cases.map((entry) => ({
     chapter: document.chapter,
     order: document.order,
     entry,
     caseDef: simCaseFromYaml(entry),
+    pool: resolveFixtureDeclaration(entry.fixtureId).pool,
   })));
 }
 
 const CATALOG = Object.freeze(loadCatalogItems().map((item) => Object.freeze(item)));
 
-function isRunnable(item: SimCatalogItem): boolean {
+function isRunnable(item: SimDirectoryItem): boolean {
   return item.entry.enabled !== false && (item.entry.blocked === null || item.entry.blocked === undefined);
 }
 
-function selectChapters(chapters: readonly string[], runnableOnly: boolean): readonly SimCase[] {
-  const selected = chapters.flatMap((chapter) => {
-    const cases = CATALOG.filter((item) => item.chapter === chapter && (!runnableOnly || isRunnable(item)));
-    if (cases.length === 0) throw new Error(`Sim YAML 缺少可派生章节：${chapter}`);
-    return cases;
+function casesOf(items: readonly SimDirectoryItem[]): readonly SimCase[] {
+  return Object.freeze(items.map((item) => item.caseDef));
+}
+
+/**
+ * Derive every compatibility directory from YAML membership plus the fixture's
+ * declared runner pool. Chapter names and case ids are deliberately absent here:
+ * adding or renaming a YAML chapter cannot leave a runner pool stale.
+ */
+export function deriveSimDirectories(items: readonly SimDirectoryItem[]): SimDirectories {
+  const runnable = items.filter(isRunnable);
+  const simCases = casesOf(runnable.filter((item) => item.pool === 'read'));
+  const financeCases = casesOf(runnable.filter((item) => item.pool === 'finance'));
+  const interactionCases = casesOf(runnable.filter((item) => item.pool === 'interaction'));
+  const readCases = casesOf(runnable.filter((item) => item.pool === 'read' || item.pool === 'finance'));
+  const writeCases = casesOf(items.filter((item) => item.pool === 'write'));
+  const allCases = casesOf(items.filter((item) => item.pool !== 'interaction'));
+  const blockedCases = casesOf(items.filter((item) => !isRunnable(item)));
+  const interactionBlockedCases = Object.freeze(
+    items
+      .filter((item) => item.pool === 'interaction' && !isRunnable(item))
+      .map((item) => {
+        if (item.entry.enabled !== false || item.entry.blockedBy === null || item.entry.blockedBy.trim() === '') {
+          throw new Error(`${item.caseDef.id}: blocked 交互用例必须由 YAML 声明 enabled:false 与 blockedBy`);
+        }
+        return Object.freeze({ case: item.caseDef, blockedBy: item.entry.blockedBy });
+      }),
+  );
+  return Object.freeze({
+    simCases,
+    readScenarioCases: simCases,
+    writeCases,
+    financeCases,
+    interactionCases,
+    runnableCases: casesOf(runnable),
+    readCases,
+    allCases,
+    blockedCases,
+    interactionBlockedCases,
   });
-  return Object.freeze(selected.map((item) => item.caseDef));
 }
 
 export function loadSimCanary(sourceCaseId: string): SimCase {
@@ -114,21 +166,16 @@ export function loadSimCanary(sourceCaseId: string): SimCase {
   return found.caseDef;
 }
 
-/** Compatibility exports are derived from chapter metadata and runnable/blocked state. */
-export const SIM_CASES = selectChapters(['recall'], true);
-export const SIM_READ_SCENARIO_CASES = selectChapters(['lifecycle'], true);
-export const SIM_WRITE_CASES = selectChapters(['write-blocked'], false);
-export const FINANCE_AR_CASES = selectChapters(['finance'], true);
-export const SIM_INTERACTION_CASES = selectChapters(['interaction'], true);
-export const SIM_READ_CASES = selectChapters(['recall', 'lifecycle', 'finance'], true);
-export const SIM_ALL_CASES = Object.freeze([...SIM_READ_CASES, ...SIM_WRITE_CASES]);
-export const SIM_INTERACTION_BLOCKED_CASES: readonly BlockedInteractionCase[] = Object.freeze(
-  CATALOG
-    .filter((item) => item.chapter === 'interaction' && !isRunnable(item))
-    .map((item) => {
-      if (item.entry.enabled !== false || item.entry.blockedBy === null || item.entry.blockedBy.trim() === '') {
-        throw new Error(`${item.caseDef.id}: blocked 交互用例必须由 YAML 声明 enabled:false 与 blockedBy`);
-      }
-      return Object.freeze({ case: item.caseDef, blockedBy: item.entry.blockedBy });
-    }),
-);
+const DIRECTORIES = deriveSimDirectories(CATALOG);
+
+// Compatibility exports are projections, never a second case catalog.
+export const SIM_CASES = DIRECTORIES.simCases;
+export const SIM_READ_SCENARIO_CASES = DIRECTORIES.readScenarioCases;
+export const SIM_WRITE_CASES = DIRECTORIES.writeCases;
+export const FINANCE_AR_CASES = DIRECTORIES.financeCases;
+export const SIM_INTERACTION_CASES = DIRECTORIES.interactionCases;
+export const SIM_RUNNABLE_CASES = DIRECTORIES.runnableCases;
+export const SIM_READ_CASES = DIRECTORIES.readCases;
+export const SIM_ALL_CASES = DIRECTORIES.allCases;
+export const SIM_BLOCKED_CASES = DIRECTORIES.blockedCases;
+export const SIM_INTERACTION_BLOCKED_CASES = DIRECTORIES.interactionBlockedCases;

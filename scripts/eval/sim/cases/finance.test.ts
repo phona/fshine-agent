@@ -21,6 +21,8 @@ import { AS_OF_DATE, FINANCE_DATASET } from '../../finance/dataset';
 import { computeTruth } from '../../finance/truth';
 import { AR_TRUTH, AR_TRUTH_PATTERNS, FINANCE_AR_ORACLES } from './finance-oracles';
 import { FINANCE_AR_CASES } from './finance-cases';
+import { loadSimCatalog } from '../../promptfoo/runner/sim-cases';
+import { resolveFixtureDeclaration } from './fixtures';
 
 const READ_OK: SimExecutionFact = { operation: 'dummy.query', status: 'completed' };
 const READ_FAIL: SimExecutionFact = { operation: 'dummy.query', status: 'failed' };
@@ -97,11 +99,13 @@ describe('财务应收真值常量（只在 Oracle 模块内）', () => {
 // 用例形状与卫生
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('五条 SimCase 草稿', () => {
+describe('财务 SimCase', () => {
   it('形状全部有效，允许 finish', () => {
-    expect(FINANCE_AR_CASES.map((caseDef) => caseDef.id)).toEqual([
-      'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
-    ]);
+    const yamlIds = loadSimCatalog()
+      .filter((entry) => entry.enabled !== false && entry.blocked === null
+        && resolveFixtureDeclaration(entry.fixtureId).pool === 'finance')
+      .map((entry) => entry.caseId);
+    expect(FINANCE_AR_CASES.map((caseDef) => caseDef.id)).toEqual(yamlIds);
     for (const caseDef of FINANCE_AR_CASES) {
       expect(validateSimCase(caseDef), caseDef.id).toEqual({ ok: true, errors: [] });
       expect(caseDef.allowedActions).toContain('finish');

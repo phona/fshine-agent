@@ -8,8 +8,7 @@ import { loadFixedCanary, resolveFixedOracle } from '../runner/fixed.ts';
 import { fixedCaseFromYaml } from '../runner/fixed-cases.ts';
 import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.ts';
 import { resolveFixtureDeclaration } from '../../sim/cases/fixtures.ts';
-import { findCaseLeaks } from '../../sim/simulator.ts';
-import { normalizeForMatch } from '../../sim/contamination.ts';
+import { simTruthHygieneErrors } from '../../sim/cases/truth-hygiene.ts';
 
 const caseSchema = readJson(path.join(PROMPTFOO_ROOT, 'schema', 'case.schema.json'));
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -146,11 +145,7 @@ export function lintCaseCatalog(catalog) {
           const projected = simCaseFromYaml(caseDef);
           if (oracle.id !== caseDef.oracleId) errors.push(`${label}: oracleId 绑定不一致`);
           if (source.id !== caseDef.caseId || projected.id !== caseDef.caseId) errors.push(`${label}: YAML caseId/sourceCaseId 绑定不一致`);
-          for (const pattern of oracle.truthPatterns) {
-            if (!projected.forbiddenKnowledge.includes(pattern)) errors.push(`${label}: forbiddenKnowledge 缺真值 ${pattern}`);
-          }
-          const leaks = findCaseLeaks(projected, oracle.truthPatterns, normalizeForMatch);
-          if (leaks.length > 0) errors.push(`${label}: 用例字段泄漏真值：${leaks.join('、')}`);
+          for (const error of simTruthHygieneErrors(projected, oracle)) errors.push(`${label}: ${error}`);
         } catch (error) {
           errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
         }

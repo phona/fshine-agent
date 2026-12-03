@@ -28,6 +28,7 @@ import { ScriptedSimulator, ScriptedSystem, finishCompletion } from '../fakes';
 import { resolveOracle, type SimExecutionFact } from '../oracle';
 import { SIM_CASE_ORACLES, SIM_READ_CASES } from './index';
 import { FINANCE_AR_CASES } from './finance-cases';
+import { loadSimCatalog } from '../../promptfoo/runner/sim-cases';
 import { AR_TRUTH_PATTERNS, FINANCE_AR_ORACLES } from './finance-oracles';
 import { resolveFixtureDeclaration } from './fixtures';
 
@@ -222,10 +223,12 @@ describe('③ 两臂（A 无技能 / B 有 catalog）各跑通一条', () => {
 });
 
 describe('④ 接线登记（用例 / Oracle / 夹具）', () => {
-  it('五条用例 fixtureId 为真实夹具、trials=3、forbiddenKnowledge 覆盖真值', () => {
-    expect(FINANCE_AR_CASES.map((caseDef) => caseDef.id)).toEqual([
-      'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
-    ]);
+  it('财务用例 fixtureId 为真实夹具、trials=3、forbiddenKnowledge 覆盖真值', () => {
+    const yamlIds = loadSimCatalog()
+      .filter((entry) => entry.enabled !== false && entry.blocked === null
+        && resolveFixtureDeclaration(entry.fixtureId).pool === 'finance')
+      .map((entry) => entry.caseId);
+    expect(FINANCE_AR_CASES.map((caseDef) => caseDef.id)).toEqual(yamlIds);
     for (const caseDef of FINANCE_AR_CASES) {
       expect(caseDef.fixtureId, caseDef.id).toBe('dummy-platform:finance');
       expect(caseDef.limits.trials, caseDef.id).toBe(3);
@@ -236,7 +239,7 @@ describe('④ 接线登记（用例 / Oracle / 夹具）', () => {
     }
   });
 
-  it('五条用例与其 Oracle 已进读套件 / 注册表', () => {
+  it('财务用例与其 Oracle 已进读套件 / 注册表', () => {
     const readIds = SIM_READ_CASES.map((caseDef) => caseDef.id);
     for (const caseDef of FINANCE_AR_CASES) expect(readIds).toContain(caseDef.id);
     for (const oracle of FINANCE_AR_ORACLES) expect(SIM_CASE_ORACLES.map((entry) => entry.id)).toContain(oracle.id);

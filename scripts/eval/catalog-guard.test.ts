@@ -1,6 +1,6 @@
 /**
  * 主 CI 的轻量手册目录守卫：只用根依赖 yaml，不导入/安装 Promptfoo。
- * 检查章节 YAML、caseId 身份与必需绑定；可执行目录漂移由 freeze 的哈希拦截。
+ * 检查章节 YAML、caseId 身份与必需绑定、Sim 真值卫生；可执行目录漂移由 freeze 的哈希拦截。
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,10 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { executableCatalogHash } from './promptfoo/lib/catalog-hash.mjs';
+import { simCaseFromYaml, type SimCaseDefinition } from './promptfoo/runner/sim-cases';
+import { SIM_CASE_ORACLES } from './sim/cases/oracle-registry';
+import { simTruthHygieneErrors } from './sim/cases/truth-hygiene';
+import { resolveOracle } from './sim/oracle';
 
 export const REPO_ROOT = path.resolve(__dirname, '../..');
 export const CASES_ROOT = path.join(REPO_ROOT, 'scripts/eval/promptfoo/cases');
@@ -88,6 +92,25 @@ export function validateCatalogDocuments(documents: readonly CatalogDocument[]):
   return errors;
 }
 
+export function validateSimTruthHygiene(documents: readonly CatalogDocument[]): string[] {
+  const errors: string[] = [];
+  for (const { file, document } of documents) {
+    if (document.suite !== 'sim') continue;
+    for (const [index, caseDef] of document.cases.entries()) {
+      const label = `${file}:cases[${index}]${typeof caseDef.caseId === 'string' ? `:${caseDef.caseId}` : ''}`;
+      try {
+        if (typeof caseDef.oracleId !== 'string') throw new Error('oracleId 必须是非空文本');
+        const projected = simCaseFromYaml(caseDef as unknown as SimCaseDefinition);
+        const oracle = resolveOracle(caseDef.oracleId, SIM_CASE_ORACLES);
+        for (const error of simTruthHygieneErrors(projected, oracle)) errors.push(`${label}: ${error}`);
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function checkFrozenCatalog(documents: readonly CatalogDocument[], root = REPO_ROOT): string[] {
   const lockPath = path.join(root, 'scripts/eval/convergence-r1/criteria.lock');
   const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { catalogSha256?: string };
@@ -97,9 +120,10 @@ export function checkFrozenCatalog(documents: readonly CatalogDocument[], root =
 }
 
 describe('manual catalog guard (root dependencies only)', () => {
-  it('章节 YAML 可解析、caseId 唯一、必需绑定存在且冻结哈希匹配', () => {
+  it('章节 YAML 可解析、caseId 唯一、必需绑定存在、Sim 真值卫生且冻结哈希匹配', () => {
     const documents = loadChapterDocuments();
     expect(validateCatalogDocuments(documents)).toEqual([]);
+    expect(validateSimTruthHygiene(documents)).toEqual([]);
     expect(checkFrozenCatalog(documents)).toEqual([]);
   });
 
@@ -117,6 +141,30 @@ describe('manual catalog guard (root dependencies only)', () => {
     const invalid = structuredClone(base);
     invalid[0]!.document.cases = [];
     expect(validateCatalogDocuments(invalid).join('\n')).toContain('非空数组');
+  });
+
+  it('反向绊线：Sim 真值缺失或写进用例字段必须变红', () => {
+    const base = loadChapterDocuments();
+    const documentIndex = base.findIndex(({ document }) => document.suite === 'sim');
+    const document = base[documentIndex]!.document;
+    const caseIndex = document.cases.findIndex((caseDef) => {
+      try {
+        return resolveOracle(String(caseDef.oracleId), SIM_CASE_ORACLES).truthPatterns.length > 0;
+      } catch {
+        return false;
+      }
+    });
+    expect(caseIndex, 'Sim 目录必须有带真值模式的用例').toBeGreaterThanOrEqual(0);
+    const target = document.cases[caseIndex]!;
+    const pattern = resolveOracle(String(target.oracleId), SIM_CASE_ORACLES).truthPatterns[0]!;
+
+    const truthMissing = structuredClone(base);
+    truthMissing[documentIndex]!.document.cases[caseIndex]!.forbiddenKnowledge = [];
+    expect(validateSimTruthHygiene(truthMissing).join('\n')).toContain('forbiddenKnowledge 缺真值');
+
+    const leaked = structuredClone(base);
+    leaked[documentIndex]!.document.cases[caseIndex]!.goal = `${String(target.goal)} ${pattern}`;
+    expect(validateSimTruthHygiene(leaked).join('\n')).toContain('泄漏真值');
   });
 
   it('反向绊线：锁缺失或可执行目录漂移时 checkFrozenCatalog 变红', () => {

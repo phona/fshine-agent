@@ -8,7 +8,7 @@ import { lintCaseCatalog, loadCaseCatalog } from '../lib/lint-cases.mjs';
 import { loadSimCanary, resolveSimOracle, runSimCase, simCaseFromYaml } from '../runner/sim.ts';
 import { runSimTrial, writeSimTrialEvidence } from '../../sim/run.ts';
 import {
-  SIM_INTERACTION_CASES, SIM_READ_CASES,
+  SIM_BLOCKED_CASES, SIM_RUNNABLE_CASES,
 } from '../../sim/cases/index.ts';
 import {
   ScriptedSimulator, ScriptedSystem, finishCompletion, sayCompletion,
@@ -109,7 +109,7 @@ function readEvidence(evidenceDir, name) {
   return JSON.parse(readFileSync(path.join(evidenceDir, name), 'utf8'));
 }
 
-test('sim YAML migrates every readable SimCase and registers only the four blocked cases', () => {
+test('sim YAML migrates every readable SimCase and registers exactly the YAML-blocked cases', () => {
   const catalog = loadCaseCatalog();
   const report = lintCaseCatalog(catalog);
   assert.equal(report.ok, true, report.errors.join('\n'));
@@ -118,9 +118,9 @@ test('sim YAML migrates every readable SimCase and registers only the four block
   const disabled = simCases.filter((entry) => entry.enabled === false);
   assert.deepEqual(
     enabled.map((entry) => entry.sourceCaseId),
-    [...SIM_READ_CASES, ...SIM_INTERACTION_CASES].map((entry) => entry.id),
+    SIM_RUNNABLE_CASES.map((entry) => entry.id),
   );
-  assert.deepEqual(disabled.map((entry) => entry.caseId), ['SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+  assert.deepEqual(disabled.map((entry) => entry.caseId), SIM_BLOCKED_CASES.map((entry) => entry.id));
   for (const entry of enabled) {
     assert.equal(entry.blocked, null);
     assert.equal(entry.blockedBy, null);

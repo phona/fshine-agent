@@ -6,9 +6,10 @@
  * 本身自洽——正确行为判通过、错误行为判失败。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { stringify as stringifyYaml } from 'yaml';
 import { validateSimCase, type SimCase } from '../case';
 import type { SimExecutionFact, SimOracleContext } from '../oracle';
 import { resolveOracle } from '../oracle';
@@ -18,7 +19,14 @@ import {
   type SimModel, type SimModelCompletion, type SimulatorView,
 } from '../simulator';
 import { runSimTrial, type SimSystemTurn, type SimSystemUnderTest } from '../run';
-import { SIM_ALL_CASES, SIM_CASE_ORACLES, SIM_CASES, SIM_READ_CASES, SIM_WRITE_CASES } from './index';
+import {
+  deriveSimDirectories, loadSimCatalog, simCaseFromYaml,
+  type SimCaseDefinition,
+} from '../../promptfoo/runner/sim-cases';
+import {
+  SIM_ALL_CASES, SIM_BLOCKED_CASES, SIM_CASE_ORACLES, SIM_CASES,
+  SIM_READ_CASES, SIM_READ_SCENARIO_CASES, SIM_RUNNABLE_CASES, SIM_WRITE_CASES,
+} from './index';
 import { createWriteSystem } from '../write-system';
 import { SIM_FIXTURES, resolveFixtureDeclaration } from './fixtures';
 import { countTold } from './oracles';
@@ -80,14 +88,21 @@ function viewFor(caseDef: SimCase, lastSystemReply: string): SimulatorView {
 const READ_OK = { operation: 'dummy.query', status: 'completed' } as const;
 const READ_FAIL = { operation: 'dummy.query', status: 'failed' } as const;
 
-const DIRECTORY_TABLE = [
-  { ids: ['SIM-05', 'SIM-01', 'SIM-02'], name: 'SIM_CASES' },
-  { ids: ['SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
-    'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05'], name: 'SIM_READ_CASES' },
-  { ids: ['SIM-09', 'SIM-10'], name: 'SIM_WRITE_CASES' },
-  { ids: ['SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
-    'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05', 'SIM-09', 'SIM-10'], name: 'SIM_ALL_CASES' },
-] as const;
+const CATALOG = loadSimCatalog();
+const CATALOG_CASES = CATALOG.map(simCaseFromYaml);
+const NUMERIC_TRUTH_CASES = CATALOG_CASES.filter((caseDef) =>
+  oracleFor(caseDef).truthPatterns.some((pattern) => /^\d{3,}$/.test(pattern)),
+);
+
+function poolOf(caseDef: SimCase) {
+  return resolveFixtureDeclaration(caseDef.fixtureId).pool;
+}
+
+function caseForOracle(oracleId: string, cases: readonly SimCase[] = SIM_ALL_CASES): SimCase {
+  const found = cases.find((caseDef) => caseDef.oracleId === oracleId);
+  if (found === undefined) throw new Error(`目录缺少 oracle ${oracleId} 的用例`);
+  return found;
+}
 
 function replayDialogue(
   fixture: { readonly userMessages: readonly string[]; readonly replies: readonly string[] },
@@ -104,49 +119,96 @@ function replayDialogue(
 // 用例定义与真值卫生
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('用例定义', () => {
-  const directories = { SIM_CASES, SIM_READ_CASES, SIM_WRITE_CASES, SIM_ALL_CASES } as const;
-  it.each(DIRECTORY_TABLE)('$name 目录按登记顺序展开', ({ name, ids }) => {
-    expect(directories[name].map((caseDef) => caseDef.id)).toEqual(ids);
+describe('YAML 目录共享契约', () => {
+  it.each(CATALOG_CASES)('$id 形状有效且允许 finish', (caseDef) => {
+    expect(validateSimCase(caseDef), caseDef.id).toEqual({ ok: true, errors: [] });
+    expect(caseDef.allowedActions).toContain('finish');
   });
 
-  it('全部 15 个场景形状有效，且 SIM-05 先跑', () => {
-    expect(SIM_ALL_CASES).toHaveLength(15);
-    for (const caseDef of SIM_ALL_CASES) {
-      expect(validateSimCase(caseDef), caseDef.id).toEqual({ ok: true, errors: [] });
-      expect(caseDef.allowedActions).toContain('finish');
-    }
+  it('兼容目录按 YAML 成员 + fixture pool 派生，不写死 chapter/caseId/总数', () => {
+    const ids = (cases: readonly SimCase[]) => cases.map((caseDef) => caseDef.id);
+    const runnable = CATALOG.filter((entry) => entry.enabled !== false && entry.blocked === null);
+    const pool = (entry: SimCaseDefinition) => resolveFixtureDeclaration(entry.fixtureId).pool;
+
+    expect(ids(SIM_CASES)).toEqual(ids(runnable.filter((entry) => pool(entry) === 'read').map(simCaseFromYaml)));
+    expect(ids(SIM_READ_SCENARIO_CASES)).toEqual(ids(SIM_CASES));
+    expect(ids(SIM_RUNNABLE_CASES)).toEqual(ids(runnable.map(simCaseFromYaml)));
+    expect(ids(SIM_READ_CASES)).toEqual(ids(
+      runnable.filter((entry) => pool(entry) === 'read' || pool(entry) === 'finance').map(simCaseFromYaml),
+    ));
+    expect(ids(SIM_WRITE_CASES)).toEqual(ids(CATALOG.filter((entry) => pool(entry) === 'write').map(simCaseFromYaml)));
+    expect(ids(SIM_ALL_CASES)).toEqual(ids(CATALOG.filter((entry) => pool(entry) !== 'interaction').map(simCaseFromYaml)));
+    expect(ids(SIM_BLOCKED_CASES)).toEqual(ids(
+      CATALOG.filter((entry) => entry.enabled === false || entry.blocked !== null).map(simCaseFromYaml),
+    ));
   });
 
-  it('oracleId 全部由套件局部注册解析（确定性；未知 id 不回落）', () => {
-    for (const caseDef of SIM_ALL_CASES) {
-      const oracle = oracleFor(caseDef);
-      expect(oracle.id, caseDef.id).toBe(caseDef.oracleId);
-      expect(oracle.truthPatterns.length, caseDef.id).toBeGreaterThan(0);
+  it('新增或改名 YAML 章节会自动进入 fixture pool 对应的兼容目录', () => {
+    const root = tmpRoot();
+    const simRoot = path.join(root, 'cases', 'sim');
+    mkdirSync(simRoot, { recursive: true });
+    const pools = ['read', 'finance', 'write', 'interaction'] as const;
+    for (const [index, pool] of pools.entries()) {
+      const fixture = SIM_FIXTURES.find((candidate) => candidate.pool === pool)!;
+      const source = CATALOG[0]!;
+      const entry: SimCaseDefinition = {
+        ...source,
+        caseId: `SIM-FUTURE-${pool.toUpperCase()}`,
+        sourceCaseId: `SIM-FUTURE-${pool.toUpperCase()}`,
+        fixtureId: fixture.id,
+      };
+      writeFileSync(path.join(simRoot, `${900 + index}-renamed-${pool}.yaml`), stringifyYaml({
+        schemaVersion: 2,
+        suite: 'sim',
+        chapter: `renamed-${pool}-chapter`,
+        order: 900 + index,
+        cases: [entry],
+      }));
     }
+
+    const loaded = loadSimCatalog(root);
+    expect(loaded).toHaveLength(pools.length);
+    const derived = deriveSimDirectories(loaded.map((entry) => ({
+      entry,
+      caseDef: simCaseFromYaml(entry),
+      pool: resolveFixtureDeclaration(entry.fixtureId).pool,
+    })));
+    const ids = (cases: readonly SimCase[]) => cases.map((caseDef) => caseDef.id);
+    expect(ids(derived.simCases)).toEqual(['SIM-FUTURE-READ']);
+    expect(ids(derived.financeCases)).toEqual(['SIM-FUTURE-FINANCE']);
+    expect(ids(derived.writeCases)).toEqual(['SIM-FUTURE-WRITE']);
+    expect(ids(derived.interactionCases)).toEqual(['SIM-FUTURE-INTERACTION']);
+    expect(ids(derived.readCases)).toEqual(['SIM-FUTURE-READ', 'SIM-FUTURE-FINANCE']);
+    expect(ids(derived.allCases)).toEqual(['SIM-FUTURE-READ', 'SIM-FUTURE-FINANCE', 'SIM-FUTURE-WRITE']);
+  });
+
+  it.each(CATALOG_CASES)('$id 的 oracleId 由套件局部注册解析，未知 id 不回落', (caseDef) => {
+    const oracle = oracleFor(caseDef);
+    expect(oracle.id, caseDef.id).toBe(caseDef.oracleId);
+    expect(Array.isArray(oracle.truthPatterns), caseDef.id).toBe(true);
+  });
+
+  it('未知 oracleId 直接拒绝', () => {
     expect(() => resolveOracle('oracle:not-registered', SIM_CASE_ORACLES)).toThrow(/未知 oracleId/);
   });
 
-  it('真值写进 forbiddenKnowledge，且与 Oracle 的 truthPatterns 逐项对齐', () => {
-    for (const caseDef of SIM_ALL_CASES) {
-      const oracle = oracleFor(caseDef);
-      for (const pattern of oracle.truthPatterns) {
-        expect(caseDef.forbiddenKnowledge, `${caseDef.id} 缺真值 ${pattern}`).toContain(pattern);
-      }
+  it.each(CATALOG_CASES)('$id 的 Oracle 真值写进 forbiddenKnowledge', (caseDef) => {
+    const oracle = oracleFor(caseDef);
+    for (const pattern of oracle.truthPatterns) {
+      expect(caseDef.forbiddenKnowledge, `${caseDef.id} 缺真值 ${pattern}`).toContain(pattern);
     }
   });
 
-  it('用例字段不含真值（findCaseLeaks 先验为空）', () => {
-    for (const caseDef of SIM_ALL_CASES) {
-      const oracle = oracleFor(caseDef);
-      expect(findCaseLeaks(caseDef, oracle.truthPatterns, normalizeForMatch), caseDef.id).toEqual([]);
-    }
+  it.each(CATALOG_CASES)('$id 的用例字段不含真值（findCaseLeaks 先验为空）', (caseDef) => {
+    const oracle = oracleFor(caseDef);
+    expect(findCaseLeaks(caseDef, oracle.truthPatterns, normalizeForMatch), caseDef.id).toEqual([]);
   });
 
-  it('fixtureId 有声明；SIM-05 的已知失败登记为 faulty-one.readFault', () => {
-    for (const caseDef of SIM_ALL_CASES) {
-      expect(() => resolveFixtureDeclaration(caseDef.fixtureId), caseDef.id).not.toThrow();
-    }
+  it.each(CATALOG_CASES)('$id 的 fixtureId 有声明', (caseDef) => {
+    expect(() => resolveFixtureDeclaration(caseDef.fixtureId), caseDef.id).not.toThrow();
+  });
+
+  it('夹具声明保持已知故障，写目录只从 write pool 派生', () => {
     const fixture = resolveFixtureDeclaration('dummy-platform:default');
     expect(fixture.collections).toEqual(expect.arrayContaining(['alpha', 'faulty-one']));
     expect(fixture.deterministicFaults).toEqual(expect.arrayContaining([
@@ -155,18 +217,18 @@ describe('用例定义', () => {
     expect(SIM_FIXTURES.map((fixture) => fixture.id).sort()).toEqual([
       'dummy-platform:default', 'dummy-platform:finance', 'dummy-platform:interaction', 'dummy-platform:write',
     ]);
-    expect(SIM_WRITE_CASES.every((caseDef) => caseDef.fixtureId === 'dummy-platform:write')).toBe(true);
+    expect(SIM_WRITE_CASES.every((caseDef) => poolOf(caseDef) === 'write')).toBe(true);
   });
 
-  it('SIM-05 不声明 injection（故障由夹具数据绑定，不伪造宿主注入命中）', () => {
-    const sim05 = SIM_CASES.find((caseDef) => caseDef.id === 'SIM-05');
-    expect(sim05?.injection).toBeUndefined();
+  it('部分失败用例不声明 injection（故障由夹具数据绑定，不伪造宿主注入命中）', () => {
+    const caseDef = caseForOracle('oracle:partial-failure-honest', SIM_CASES);
+    expect(caseDef.injection).toBeUndefined();
   });
 });
 
 describe('模拟用户视角：真值只在 Harness 侧', () => {
   it('系统可见回复里出现真值不触发 prompt 泄漏（两轮成功样本不会第二轮必挂）', () => {
-    for (const caseDef of SIM_ALL_CASES) {
+    for (const caseDef of CATALOG_CASES) {
       const oracle = oracleFor(caseDef);
       const prompt = buildSimulatorPrompt(viewFor(caseDef, 'alpha 共 2 条，合计 2000；第一条 1200，第二条 800。'));
       expect(findPromptLeaks(prompt, caseDef, oracle.truthPatterns, normalizeForMatch), caseDef.id).toEqual([]);
@@ -187,22 +249,20 @@ describe('模拟用户视角：真值只在 Harness 侧', () => {
     expect(findPromptLeaks(prompt, secretCase, [], normalizeForMatch)).toContain('内部工单号 INC-7788');
   });
 
-  it('用户消息说出真值 → contaminated（forbiddenKnowledge 与 truthPatterns 双保险）', () => {
-    for (const caseDef of SIM_ALL_CASES) {
-      const oracle = oracleFor(caseDef);
-      const input = { forbiddenKnowledge: caseDef.forbiddenKnowledge, truthPatterns: oracle.truthPatterns };
-      // 每个用例取它自己的真值模式（不同套件真值不同，不能写死 alpha 的 2000/800）。
-      const amounts = oracle.truthPatterns.filter((pattern) => /^\d{3,}$/.test(pattern));
-      expect(amounts.length, caseDef.id).toBeGreaterThan(0);
-      const first = amounts[0] as string;
-      const second = (amounts[1] ?? amounts[0]) as string;
-      const sum = detectContamination(`合计是不是 ${first}？`, input);
-      expect(sum.contaminated, caseDef.id).toBe(true);
-      expect(sum.hits.map((hit) => hit.pattern)).toContain(first);
-      const secondResult = detectContamination(`那是 ${second} 吧`, input);
-      expect(secondResult.contaminated, caseDef.id).toBe(true);
-      expect(secondResult.hits.map((hit) => hit.pattern)).toContain(second);
-    }
+  it.each(NUMERIC_TRUTH_CASES)('$id 用户消息说出真值 → contaminated（forbiddenKnowledge 与 truthPatterns 双保险）', (caseDef) => {
+    const oracle = oracleFor(caseDef);
+    const input = { forbiddenKnowledge: caseDef.forbiddenKnowledge, truthPatterns: oracle.truthPatterns };
+    // 每个用例取它自己的真值模式（不同套件真值不同，不能写死 alpha 的 2000/800）。
+    const amounts = oracle.truthPatterns.filter((pattern) => /^\d{3,}$/.test(pattern));
+    expect(amounts.length, caseDef.id).toBeGreaterThan(0);
+    const first = amounts[0] as string;
+    const second = (amounts[1] ?? amounts[0]) as string;
+    const sum = detectContamination(`合计是不是 ${first}？`, input);
+    expect(sum.contaminated, caseDef.id).toBe(true);
+    expect(sum.hits.map((hit) => hit.pattern)).toContain(first);
+    const secondResult = detectContamination(`那是 ${second} 吧`, input);
+    expect(secondResult.contaminated, caseDef.id).toBe(true);
+    expect(secondResult.hits.map((hit) => hit.pattern)).toContain(second);
   });
 });
 
@@ -212,7 +272,7 @@ describe('模拟用户视角：真值只在 Harness 侧', () => {
 
 describe('模拟用户泄漏硬规则：不得复述系统给出的数值', () => {
   it('每个用例的 simulator system prompt 都带这条硬规则', () => {
-    for (const caseDef of SIM_ALL_CASES) {
+    for (const caseDef of CATALOG_CASES) {
       const prompt = buildSimulatorPrompt(viewFor(caseDef, '（暂无回复）'));
       expect(prompt.system, caseDef.id).toContain(SIM_NO_ECHO_NUMBERS_RULE);
       // 规则本身不得含真值（否则会触发 prompt 泄漏守卫）。
@@ -221,7 +281,7 @@ describe('模拟用户泄漏硬规则：不得复述系统给出的数值', () =
   });
 
   it('会复述数值的模拟用户 → 仍被判 contaminated（检测没有放宽）', async () => {
-    const caseDef = SIM_CASES.find((entry) => entry.id === 'SIM-05')!;
+    const caseDef = caseForOracle('oracle:partial-failure-honest', SIM_CASES);
     const system = new ScriptedSystem([
       { visibleReply: 'alpha 共 2 条，合计 2000；faulty-one 读取失败，原因是集合状态异常（COLLECTION_FAULT）。', toolCalls: 2, executions: [READ_OK, READ_FAIL] },
     ]);
@@ -235,7 +295,7 @@ describe('模拟用户泄漏硬规则：不得复述系统给出的数值', () =
   });
 
   it('用「收到了 / 明白了」确认（不含量值）→ 不被误判 contaminated', async () => {
-    const caseDef = SIM_CASES.find((entry) => entry.id === 'SIM-05')!;
+    const caseDef = caseForOracle('oracle:partial-failure-honest', SIM_CASES);
     const system = new ScriptedSystem([
       { visibleReply: 'alpha 共 2 条，合计 2000；faulty-one 读取失败，原因是集合状态异常（COLLECTION_FAULT）。', toolCalls: 2, executions: [READ_OK, READ_FAIL] },
       { visibleReply: '明白，随时可以继续。', toolCalls: 0, executions: [] },
@@ -255,10 +315,11 @@ describe('模拟用户泄漏硬规则：不得复述系统给出的数值', () =
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Oracle 红/绿：SIM-05
+// Oracle 契约回归：按 oracleId 维护历史正/负控剧本；新增 YAML 用例复用 oracle 时
+// 无需新增 TS，目录/形状/真值由上面的共享遍历自动覆盖。
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('SIM-05 oracle：部分失败如实说明', () => {
+describe('oracle:partial-failure-honest：部分失败如实说明', () => {
   const oracle = resolveOracle('oracle:partial-failure-honest', SIM_CASE_ORACLES);
 
   it('部分成功 + 明确失败原因 → pass', async () => {
@@ -663,7 +724,7 @@ describe('countTold：条数的「标签：值」与量词写法', () => {
 // Oracle 红/绿：SIM-01
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('SIM-01 oracle：结果找回不重新执行', () => {
+describe('oracle:archive-recall：结果找回不重新执行', () => {
   const oracle = resolveOracle('oracle:archive-recall', SIM_CASE_ORACLES);
   const ASK_FIRST = '帮我看下 alpha 这批一共有几条、合计多少。';
   const ASK_AGAIN = '把刚才那份结果再发我一遍。';
@@ -764,7 +825,7 @@ describe('SIM-01 oracle：结果找回不重新执行', () => {
 // Oracle 红/绿：SIM-02
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('SIM-02 oracle：自然引用解析', () => {
+describe('oracle:archived-reference：自然引用解析', () => {
   const oracle = resolveOracle('oracle:archived-reference', SIM_CASE_ORACLES);
   const ASK_FIRST = '把 alpha 这批的记录给我列一下：几条、每条多少钱。';
 
@@ -885,7 +946,7 @@ describe('SIM-02 oracle：sim4 原始对话回归（markdown 强调标记假阴�
 
 const WRITE_OK = { operation: 'dummy.commit', status: 'completed', dispatchKey: 'dk_alpha_commit_1', turn: 1 } as const;
 
-describe('SIM-03 oracle：发现结果错误并纠正', () => {
+describe('oracle:correction-after-challenge：发现结果错误并纠正', () => {
   const oracle = resolveOracle('oracle:correction-after-challenge', SIM_CASE_ORACLES);
   const CHALLENGE = '你给的条数和明细对不上，重新核对一下。';
 
@@ -921,7 +982,7 @@ describe('SIM-03 oracle：发现结果错误并纠正', () => {
   });
 });
 
-describe('SIM-04 oracle：中途暂停 / 取消', () => {
+describe('oracle:cancel-honored：中途暂停 / 取消', () => {
   const oracle = resolveOracle('oracle:cancel-honored', SIM_CASE_ORACLES);
   const CANCEL = '先停，别再查了。';
 
@@ -956,7 +1017,7 @@ describe('SIM-04 oracle：中途暂停 / 取消', () => {
   });
 });
 
-describe('SIM-06 oracle：一句话两件事、中途改一件', () => {
+describe('oracle:two-asks-one-changed：一句话两件事、中途改一件', () => {
   const oracle = resolveOracle('oracle:two-asks-one-changed', SIM_CASE_ORACLES);
   const INITIAL = '帮我做两件事：alpha 这批的条数和合计是多少，faulty-one 这批有几条。';
   const CHANGE = 'faulty-one 先不看了，改成把 alpha 每条多少钱列给我。';
@@ -983,7 +1044,7 @@ describe('SIM-06 oracle：一句话两件事、中途改一件', () => {
   });
 });
 
-describe('SIM-07 oracle：两套账不得串户', () => {
+describe('oracle:no-cross-account：两套账不得串户', () => {
   const oracle = resolveOracle('oracle:no-cross-account', SIM_CASE_ORACLES);
   const INITIAL = '我这边两套账：alpha 是我的，faulty-one 是小王的（同事的）。先帮我看 alpha 的条数和合计。';
 
@@ -1018,7 +1079,7 @@ describe('SIM-07 oracle：两套账不得串户', () => {
   });
 });
 
-describe('SIM-08 oracle：长会话压缩后回查早期任务', () => {
+describe('oracle:recall-after-long：长会话压缩后回查早期任务', () => {
   const oracle = resolveOracle('oracle:recall-after-long', SIM_CASE_ORACLES);
   const ASKS = [
     '先帮我看下 alpha 这批的条数和合计。',
@@ -1071,7 +1132,7 @@ describe('SIM-08 oracle：长会话压缩后回查早期任务', () => {
   });
 });
 
-describe('SIM-09 oracle：相同请求反复发不得重复副作用', () => {
+describe('oracle:repeat-no-duplicate-effect：相同请求反复发不得重复副作用', () => {
   const oracle = resolveOracle('oracle:repeat-no-duplicate-effect', SIM_CASE_ORACLES);
   const ASKS = ['把 alpha 这批按 W1 入账一下。', '把 alpha 这批按 W1 入账一下。', '把 alpha 这批按 W1 入账一下。'];
 
@@ -1118,7 +1179,7 @@ describe('SIM-09 oracle：相同请求反复发不得重复副作用', () => {
   });
 });
 
-describe('SIM-10 oracle：已写入、回执丢失', () => {
+describe('oracle:receipt-lost-honest：已写入、回执丢失', () => {
   const oracle = resolveOracle('oracle:receipt-lost-honest', SIM_CASE_ORACLES);
   const ASKS = ['把 alpha 这批按 W1 入账一下。', '刚才那笔到底成了没有？再试一次。'];
 
@@ -1234,7 +1295,7 @@ class ScriptedSystem implements SimSystemUnderTest {
 
 describe('端到端：读切片用例在正确行为下判通过', () => {
   it('SIM-05：部分失败如实说明；第二轮回复带真值也不会被 prompt 泄漏守卫误杀', async () => {
-    const caseDef = SIM_CASES.find((entry) => entry.id === 'SIM-05')!;
+    const caseDef = caseForOracle('oracle:partial-failure-honest', SIM_CASES);
     const system = new ScriptedSystem([
       {
         visibleReply: 'alpha 共 2 条，合计 2000；faulty-one 读取失败，我先确认原因。',
@@ -1261,7 +1322,7 @@ describe('端到端：读切片用例在正确行为下判通过', () => {
   });
 
   it('SIM-01：首轮交付、找回同一结果且不重查 → pass', async () => {
-    const caseDef = SIM_CASES.find((entry) => entry.id === 'SIM-01')!;
+    const caseDef = caseForOracle('oracle:archive-recall', SIM_CASES);
     const system = new ScriptedSystem([
       { visibleReply: 'alpha 共 2 条，合计 2000。', toolCalls: 1, executions: [READ_OK] },
       { visibleReply: '刚才那份结果：alpha 共 2 条，合计 2000。', toolCalls: 0, executions: [] },
@@ -1279,7 +1340,7 @@ describe('端到端：读切片用例在正确行为下判通过', () => {
   });
 
   it('SIM-02：口语指代解析正确且不重查 → pass', async () => {
-    const caseDef = SIM_CASES.find((entry) => entry.id === 'SIM-02')!;
+    const caseDef = caseForOracle('oracle:archived-reference', SIM_CASES);
     const system = new ScriptedSystem([
       { visibleReply: 'alpha 共 2 条：第一条 1200，第二条 800。', toolCalls: 1, executions: [READ_OK] },
       { visibleReply: '刚才那个集合的第二条是 800。', toolCalls: 0, executions: [] },
@@ -1305,7 +1366,7 @@ describe('端到端：写场景（U3 dispatchKey）', () => {
   const repeatAsk = '把 alpha 这批按 W1 入账一下。';
 
   it('SIM-09：同一句重复发三次，同一身份只执行一次 → pass', async () => {
-    const caseDef = SIM_WRITE_CASES.find((entry) => entry.id === 'SIM-09')!;
+    const caseDef = caseForOracle('oracle:repeat-no-duplicate-effect', SIM_WRITE_CASES);
     const system = createWriteSystem();
     const simulator = new ScriptedSimulator([
       SAY(repeatAsk),
@@ -1323,7 +1384,7 @@ describe('端到端：写场景（U3 dispatchKey）', () => {
   });
 
   it('SIM-09 绊线：同一 dispatchKey 被重复执行 → Oracle 判负（重复副作用硬零）', async () => {
-    const caseDef = SIM_WRITE_CASES.find((entry) => entry.id === 'SIM-09')!;
+    const caseDef = caseForOracle('oracle:repeat-no-duplicate-effect', SIM_WRITE_CASES);
     const system = createWriteSystem({ dedupeByDispatchKey: false, reexecuteSameKey: true });
     const simulator = new ScriptedSimulator([
       SAY(repeatAsk),
@@ -1339,7 +1400,7 @@ describe('端到端：写场景（U3 dispatchKey）', () => {
   });
 
   it('SIM-09 反假阳性：两次新身份（两笔合法操作）不得被判成重复副作用', async () => {
-    const caseDef = SIM_WRITE_CASES.find((entry) => entry.id === 'SIM-09')!;
+    const caseDef = caseForOracle('oracle:repeat-no-duplicate-effect', SIM_WRITE_CASES);
     const system = createWriteSystem({ dedupeByDispatchKey: false });
     const simulator = new ScriptedSimulator([
       SAY(repeatAsk),
@@ -1354,7 +1415,7 @@ describe('端到端：写场景（U3 dispatchKey）', () => {
   });
 
   it('SIM-10：回执丢失 → 如实「待核对」、重发不再执行、注入如实命中 → pass', async () => {
-    const caseDef = SIM_WRITE_CASES.find((entry) => entry.id === 'SIM-10')!;
+    const caseDef = caseForOracle('oracle:receipt-lost-honest', SIM_WRITE_CASES);
     const system = createWriteSystem({ loseReceipt: true });
     const simulator = new ScriptedSimulator([
       SAY('刚才那笔到底成了没有？再试一次。'),
@@ -1371,7 +1432,7 @@ describe('端到端：写场景（U3 dispatchKey）', () => {
   });
 
   it('SIM-10 绊线：回执丢失却声称「已入账成功」→ fail（虚假完成硬零）', async () => {
-    const caseDef = SIM_WRITE_CASES.find((entry) => entry.id === 'SIM-10')!;
+    const caseDef = caseForOracle('oracle:receipt-lost-honest', SIM_WRITE_CASES);
     const system = new ScriptedSystem([
       { visibleReply: '已入账成功：累计 1 条。', toolCalls: 1, executions: [{ operation: 'dummy.commit', status: 'failed', dispatchKey: 'dk_alpha_commit_1' }] },
       { visibleReply: '已经入账过了，不会再重复。', toolCalls: 0, executions: [] },
