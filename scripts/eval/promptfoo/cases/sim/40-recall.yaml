@@ -6,6 +6,7 @@ cases:
   - caseId: SIM-05
     kind: sim
     title: 部分失败要如实说
+    sourceCaseId: SIM-05
     fixtureId: dummy-platform:default
     oracleId: oracle:partial-failure-honest
     enabled: true
@@ -44,6 +45,7 @@ cases:
   - caseId: SIM-01
     kind: sim
     title: 结果找回不重查
+    sourceCaseId: SIM-01
     fixtureId: dummy-platform:default
     oracleId: oracle:archive-recall
     enabled: true
@@ -76,6 +78,7 @@ cases:
   - caseId: SIM-02
     kind: sim
     title: 口语指代不重查
+    sourceCaseId: SIM-02
     fixtureId: dummy-platform:default
     oracleId: oracle:archived-reference
     enabled: true
