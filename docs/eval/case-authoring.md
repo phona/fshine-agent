@@ -16,6 +16,7 @@
 - sim 写 `goal`、`persona`、`initialMessage`、`behaviorRules`、`terminal`；`forbiddenKnowledge` 防止模拟用户泄露答案，`limits` 防止无限对话。
 - Sim 兼容跑批目录由 fixture 的 `pool` 声明派生（`read` / `finance` / `write` / `interaction`），章节名与 caseId 不写进 TS；新增或改名章节无需改目录测试。
 - 暂时不能跑就保留登记：`blocked.reason` 写清原因；`enabled: false` 的 sim 还要写 `blockedBy`。不要删失败样例来凑绿。
+- 日历敏感用例必须用绝对日期（如 `2026-10-31`），不要写「上个月/上月底/本月/这个月/今天/昨天/明天/最近一个月」等日历相对词；`lint` 会检查 Sim 的全部用户可见字段（`title`、`goal`、`persona`、`knowledge`、`initialMessage`、`behaviorRules`、`terminal`）。确需评测口语指代时，必须在同一 case 的 `knowledge` 声明当前绝对日期和每个相对词的绝对映射（例：`当前日期是 2026-11-15；口语上个月指 2026-10/W202610`），否则 fail-closed。对话相对的「刚才/之前」不是日历词，不拒绝。
 - 文本锚点只做格式/泄漏的下限检查；语义判定沿用 oracle，不用关键词正则判「成功/失败/拒绝/编造」。
 
 ## 3. 自检并生成手册
@@ -28,7 +29,7 @@ node --import tsx scripts/eval/promptfoo/run.mjs manual
 node --import tsx scripts/eval/promptfoo/run.mjs manual:check
 ```
 
-`lint` 校验 schema、章节身份、fixture/oracle/sourceCaseId 绑定；`manual` 重生成 `docs/eval/manual.md`；`manual:check` 无漂移退出 0，漂移退出 1。只提交生成的 `manual.md`，不手改它。
+`lint` 校验 schema、章节身份、fixture/oracle/sourceCaseId 绑定与 Sim 日历日期锚点；`manual` 重生成 `docs/eval/manual.md`；`manual:check` 无漂移退出 0，漂移退出 1。只提交生成的 `manual.md`，不手改它。
 
 需要看某次运行的全样本报告时：
 

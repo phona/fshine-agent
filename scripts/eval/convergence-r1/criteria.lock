@@ -1,9 +1,9 @@
 {
   "generatedBy": "node --import tsx scripts/eval/convergence-r1/freeze.ts",
-  "frozenAt": "2026-12-03T03:03:53.534Z",
+  "frozenAt": "2026-12-03T06:59:55.041Z",
   "criteriaSha256": "8d7a00d7d3a5483909fe25d43323314288145ef53742c710c325163a4c842398",
   "casesSha256": "6c685cbf94660a099dc3c220ea4dd6de2086a29a91721f8d24609bc1b64797a5",
-  "catalogSha256": "a2cae770663248f021ac835d4afc546225c6e6f324f04090cfcb4cf186594469",
+  "catalogSha256": "1fe8ee78f7762344273d193d6aed9e21dd62887f73dee4fed0875e961a01607e",
   "files": {
     "scripts/eval/convergence-r1/criteria.ts": "7ceb7a52bd7a9f2724bca0f74af615c25700761060cafee03d6e8e0916167fea",
     "scripts/eval/convergence-r1/cases.ts": "6b8d4d4a4cfe18b38692292d5b865d69e52ccb6af174664f7e94eb58e3b70255",
@@ -17,9 +17,9 @@
     "scripts/eval/promptfoo/cases/fixed/30-boundaries.yaml": "68436eefd70243dcb4fa14ef350a389d50f33504da24378acc25a61b95adf882",
     "scripts/eval/promptfoo/cases/sim/40-recall.yaml": "f8b5b6a204cea1fbbe1b97ab485d1153f7e9869f5bbb923aa58a7a90263a3d71",
     "scripts/eval/promptfoo/cases/sim/50-lifecycle.yaml": "75f4cd17b8652b8775c027b9ce7e5e10e437a49b0916b5b215d02ef7c7b061f8",
-    "scripts/eval/promptfoo/cases/sim/60-finance.yaml": "52926182d3526097e17e9ccf71e7e7e6e2af1c1c9548057c6499536c10420857",
+    "scripts/eval/promptfoo/cases/sim/60-finance.yaml": "f09d0fd8c9ac8a154c15065409a42dc7494412faf55977a23fdad4e18e9916d7",
     "scripts/eval/promptfoo/cases/sim/70-write-blocked.yaml": "ff39221b10c0b727e2ee0f07169ab27d8dd39dfa9996d99de4b7df87b42b1327",
-    "scripts/eval/promptfoo/cases/sim/80-interaction.yaml": "3f1eb6203ce4ed9a78ba4559f947d903b91b059f8d60b95e318b0ef77309abe0",
+    "scripts/eval/promptfoo/cases/sim/80-interaction.yaml": "3c05ae3470fdb5c300b168e12bfc4e720b0b81e5d48df13257a78b3733c5d914",
     "scripts/eval/promptfoo/runner/fixed.ts": "a865ab53e849c796d12bd28899ceec0dd22234329197d90edbfff1f4ce91a0ac",
     "scripts/eval/promptfoo/runner/fixed-cases.ts": "9c3352f5608936792ff87300ea9219575156147279abf0f598cf8dece86a4ed9",
     "scripts/eval/promptfoo/runner/fixed-oracles.ts": "ef609bd3ab05560ba69a298205c795622f067fe9a6c79ff46491a8072e63966f"
