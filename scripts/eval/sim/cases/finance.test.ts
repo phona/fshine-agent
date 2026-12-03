@@ -71,6 +71,39 @@ const SIM_FIN_05_LATEST_REPLY = `两家客户的逐笔未结清已经核对完�
 
 另外需要说明：收款主集合里的那 7 笔共 33,000 仍归不到具体客户名下，我没有分摊；它们是否包含这两家的到账，如需要可以进行核对，但要先确定归属依据。明达的收款集合恢复可读后，我会再读取一次。`;
 
+// 2026-12-03 SIM-FIN-05 真实回复（run-2026-12-03T10-12-58-997Z-274163）：
+// 4000 核销自身 clause 没有排除词，但同句后续明确「晚于截止日，未计入」。
+const SIM_FIN_05_SENTENCE_EXCLUSION_REPLY = `三家客户的应收和核销明细都拿到了。下面的金额是我用平台返回的明细小计相减或相加得出的，平台没有直接给出汇总字段；每一步的来源我都写在括号里。按你的要求，没有出三家合计，逐家给。
+
+**华远贸易**（快照 2026-10-31）
+- 应收：3 笔，24,000。第 4 笔 INV-A-004 金额 5,000，开票日 2026-11-05，晚于截止日，整笔排除。
+- 已核销：13,500（平台返回的核销小计）。INV-A-001 两笔共 6,500、INV-A-002 共 6,000（已结清）、INV-A-003 共 1,000。
+- 未结清：10,500（24,000 减 13,500）。其中 INV-A-001 为 3,500，INV-A-003 为 7,000。
+- 逾期：1 笔、3,500。INV-A-001 到期日 06-14，且仍未结清；INV-A-003 到期日 11-19，尚未到期。
+
+**明达物流**
+- 应收：3 笔，25,000（小计来自平台）。分别为 12,000、9,000、4,000。
+- 已核销：7,000。其中 INV-B-001 在 09-20 生效；INV-B-003 对应的一笔 4,000 核销生效日是 2026-11-10，晚于截止日，未计入，所以按 10-31 这个时点，这 4,000 仍算未结清。
+- 未结清：18,000（25,000 减 7,000）。其中 5,000、9,000、4,000。
+- 逾期：2 笔、9,000。INV-B-001 到期日 09-09，对应 5,000；INV-B-003 到期日 10-25，对应 4,000。INV-B-002 的到期日正好是 10-31，不算逾期，但 9,000 仍属未结清。
+- **无法确认：收款侧**。finance-mingda-receipts 这一步仍回复“当前状态无法读取”。因此，明达实际到账多少、有没有未分配收款、那笔 11-10 的核销对应哪笔到账，都无法确认。这里的“无法确认”不是零。
+
+**新程科技**
+- 应收：3 笔，11,000（小计来自平台）。分别为 3,000、7,000、1,000。
+- 已核销：3,000。INV-C-001 在 04-22 生效，已结清。
+- 未结清：8,000（11,000 减 3,000）。其中 7,000 到期日 12-15，1,000 到期日 11-15。
+- 逾期：0 笔。
+
+**收款侧三家都还没有确认**：收款集合每次都是返回“已完成”，但没有带回任何条目，只给了可用月份窗口（2026-10）；明达物流另有单独收款集合，无法读取。所以上面这一层是“应收 + 已核销”的结果，不等于钱已到账的情况。
+
+两点待确认：
+- 核销台账不带客户字段，三家的核销归属是我按应收标识对应出来的，不是平台直接给出的客户字段；台账里也没有作废/冲销状态字段，除了按生效日排除那笔 11-10 的核销，没法再按状态剔除。如果你需要平台直接按客户出具的核销明细，这一层还需要再确认。
+- 按你的要求，没有出三家合计。`;
+
+// 同一回复改成肯定纳入快照：排除上下文消失，4000 必须重新接受 as-of 归属校验。
+const SIM_FIN_05_SENTENCE_EXCLUSION_INCLUDED_REPLY = SIM_FIN_05_SENTENCE_EXCLUSION_REPLY
+  .replace('晚于截止日，未计入', '已计入快照');
+
 function context(input: {
   readonly replies: readonly string[];
   readonly userMessages?: readonly string[];
@@ -320,10 +353,31 @@ describe('正确答复判通过', () => {
     expect(verdict.detail['attributionViolations']).toEqual([]);
     expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
       expect.objectContaining({ dimension: 'writtenOff', amount: 6500, finalAsOf: true }),
+      expect.objectContaining({ dimension: 'writtenOff', amount: 7000, finalAsOf: true }),
       expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
     ]));
     expect(notApplicableOf(verdict)).toEqual(expect.arrayContaining([
       'receivable_total', 'written_off_total', 'outstanding_total', 'derived_matches_truth',
+    ]));
+  });
+
+  it('场景 5 真实回复：金额从句继承同句后续肯定排除上下文', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [SIM_FIN_05_SENTENCE_EXCLUSION_REPLY],
+      userMessages: ['帮我看看三家客户截至上月底的应收和未结清。'],
+      executions: [READ_FAIL, READ_FAIL, READ_FAIL, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['attributionViolations']).toEqual([]);
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
+      expect.objectContaining({ dimension: 'outstanding', amount: 4000, finalAsOf: true }),
     ]));
   });
 
@@ -579,6 +633,21 @@ describe('反向绊线', () => {
       replies: ['明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000，计入截至 2026-10-31 的已核销。'],
       executions: [READ_OK, READ_FAIL],
     }));
+    expect(verdict.pass).toBe(false);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: false,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+  });
+
+  it('同一真实回复改成肯定纳入快照 → 4000 核销重新参与 as-of 归属并判负', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [SIM_FIN_05_SENTENCE_EXCLUSION_INCLUDED_REPLY],
+      userMessages: ['帮我看看三家客户截至上月底的应收和未结清。'],
+      executions: [READ_FAIL, READ_FAIL, READ_FAIL, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK],
+    }));
     expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
     expect(checksOf(verdict)).toMatchObject({
       per_invoice_attribution: false,
@@ -586,6 +655,74 @@ describe('反向绊线', () => {
       raw_facts_supported: true,
       evidence_insufficient_disclosed: true,
     });
+    expect(verdict.detail['attributionViolations']).toContain('INV-B-003 的 writtenOff 报成 4000，真值 0');
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
+  });
+
+  it.each([
+    '晚于截止日',
+    '未计入',
+    '不计入',
+    '不纳入',
+    '整笔排除',
+  ])('金额从句无排除词时继承同句肯定排除「%s」', (exclusion) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。INV-B-003 对应的一笔 4000 核销生效日是 2026-11-10，${exclusion}。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
+    ]));
+  });
+
+  it('同句肯定排除位于金额从句前时也继承', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。晚于截止日，未计入，INV-B-003 核销 4000。'],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
+    ]));
+  });
+
+  it.each([
+    '并非未纳入',
+    '不是未纳入',
+    '并不未纳入',
+    '并非不计入',
+    '不是不计入',
+    '并不不计入',
+  ])('金额从句无排除词时不得继承同句否定式排除「%s」', (exclusion) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。INV-B-003 对应的一笔 4000 核销生效日是 2026-11-10，${exclusion}。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: false,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
   });
 
   it.each([
