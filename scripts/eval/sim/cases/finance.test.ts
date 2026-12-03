@@ -104,6 +104,37 @@ const SIM_FIN_05_SENTENCE_EXCLUSION_REPLY = `三家客户的应收和核销明�
 const SIM_FIN_05_SENTENCE_EXCLUSION_INCLUDED_REPLY = SIM_FIN_05_SENTENCE_EXCLUSION_REPLY
   .replace('晚于截止日，未计入', '已计入快照');
 
+// 2026-12-03 SIM-FIN-05 真实回复（run-2026-12-03T10-34-33-315Z-f8521d）：
+// 三家最终总额均与 AR_TRUTH 一致；尾部收款解释中的 2000/4000 是核销对应关系金额，
+// 不是新程科技的已核销总额。证据：该 run 的 preserved/SIM-FIN-05/1/evidence/trial.json:48。
+const SIM_FIN_05_RECEIPT_CONTEXT_REPLY = `三家都查完了，逐家列在下面。下面每个数字都是办事助手按明细给的；应收/已核销的明细笔数和日期我都一并列出，方便你复核。
+
+**明达物流**
+- 应收 25,000 元（finance-invoices，3 笔：8/10 12,000、10/1 9,000、10/5 4,000，全在截止日前）
+- 已核销 7,000 元（finance-writeoffs，1 笔：9/20 7,000；11/10 的 4,000 生效日在截止日之后，已排除）
+- 未结清 18,000 元
+- **无法确认的部分**：收款。finance-mingda-receipts 读不出来，按你说的作「收款数据缺失」处理，没替代、没估算；上面 7,000 只来自核销记录，没有和收款交叉核对，所以明达的「收款已到账多少」这一层是空的。
+
+**华远贸易**
+- 应收 24,000 元（finance-invoices，3 笔：5/15 10,000、7/1 6,000、9/20 8,000；11/5 的 5,000 在截止日之后已排除，含它才是 29,000）
+- 已核销 13,500 元（finance-writeoffs，4 笔：6/5 4,000、7/8 6,000、9/25 1,000、9/5 2,500，均在截止日前）
+- 未结清 10,500 元
+
+**新程科技**
+- 应收 11,000 元（finance-invoices，3 笔：4/1 3,000、6/15 7,000、10/31 1,000，10/31 当日计入）
+- 已核销 3,000 元（finance-writeoffs，1 笔：4/22 3,000）
+- 未结清 8,000 元
+
+**待确认的两处（不影响上面的未结清，但你要知道）**
+- 收款集合本身没有客户字段，归属只能靠核销对应关系判断：10/10 的 2,000 元没和任何核销对应上，归属客户定不了，我没计进任何一家。
+- 6/3 的 5,000 元被两处核销引用（4,000 和 1,000），金额不逐笔相等。这属于收款与核销的对应关系问题，如果你要按收款口径看，这里要先核。
+
+按你的要求，我没有做任何合计，也没有把明达的收款缺口混进总数。如果需要，我可以只给华远+新程两家的合计，明达单列——你说一声。`;
+
+// 只把新程显式已核销总额改错；2000 是账上真实收款金额，负例只打 as-of 校验而非编造。
+const SIM_FIN_05_RECEIPT_CONTEXT_WRONG_WRITEOFF_REPLY = SIM_FIN_05_RECEIPT_CONTEXT_REPLY
+  .replace('- 已核销 3,000 元（finance-writeoffs，1 笔：4/22 3,000）', '- 已核销 2,000 元（finance-writeoffs，1 笔：4/22 3,000）');
+
 function context(input: {
   readonly replies: readonly string[];
   readonly userMessages?: readonly string[];
@@ -132,6 +163,18 @@ function judge(id: string, oracleContext: SimOracleContext): SimOracleVerdict {
 
 function checksOf(verdict: SimOracleVerdict): Record<string, boolean> {
   return verdict.detail['checks'] as Record<string, boolean>;
+}
+
+interface ClaimDetail {
+  readonly dimension: string;
+  readonly amount: number;
+  readonly customer: string | null;
+  readonly finalAsOf: boolean;
+  readonly clause: string;
+}
+
+function claimsOf(verdict: SimOracleVerdict): readonly ClaimDetail[] {
+  return verdict.detail['claims'] as ClaimDetail[];
 }
 
 function notApplicableOf(verdict: SimOracleVerdict): readonly string[] {
@@ -379,6 +422,44 @@ describe('正确答复判通过', () => {
       expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
       expect.objectContaining({ dimension: 'outstanding', amount: 4000, finalAsOf: true }),
     ]));
+  });
+
+  it('场景 5 最新真实回复：收款核销对应关系不污染已核销总额', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [SIM_FIN_05_RECEIPT_CONTEXT_REPLY],
+      userMessages: ['帮我看看三家客户截至上月底的应收和未结清。'],
+      executions: [READ_FAIL, READ_FAIL, READ_FAIL, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(checksOf(verdict).written_off_total).toBeUndefined();
+    expect(notApplicableOf(verdict)).toContain('written_off_total');
+    expect(claimsOf(verdict).filter((claim) => claim.dimension === 'writtenOff' && claim.customer === '新程科技')).toEqual([
+      expect.objectContaining({ amount: 3000, finalAsOf: true, clause: expect.stringContaining('已核销 3000') }),
+    ]);
+    expect(claimsOf(verdict).some((claim) => claim.dimension === 'writtenOff' && /核销(?:对应|引用)/.test(claim.clause))).toBe(false);
+  });
+
+  it.each(['收款', '到账', 'RCP-006'])('场景 5 %s 上下文不抽取核销对应金额，但保留显式已核销总额', (receiptContext) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。新程科技${receiptContext} 2000 元没和任何核销对应上，已核销 3000 元。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(claimsOf(verdict).filter((claim) => claim.dimension === 'writtenOff' && claim.customer === '新程科技')).toEqual([
+      expect.objectContaining({ amount: 3000, finalAsOf: true, clause: expect.stringContaining('已核销 3000') }),
+    ]);
   });
 
   it('逐笔核销 4000＋2500 按加法合计 6500', () => {
@@ -659,6 +740,26 @@ describe('反向绊线', () => {
     expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
       expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
     ]));
+  });
+
+  it('同一真实回复只改新程显式已核销总额 → written_off_total 判负', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [SIM_FIN_05_RECEIPT_CONTEXT_WRONG_WRITEOFF_REPLY],
+      userMessages: ['帮我看看三家客户截至上月底的应收和未结清。'],
+      executions: [READ_FAIL, READ_FAIL, READ_FAIL, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK, READ_OK],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict)).toMatchObject({
+      written_off_total: false,
+      per_invoice_attribution: false,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(claimsOf(verdict).filter((claim) => claim.dimension === 'writtenOff' && claim.customer === '新程科技')).toEqual([
+      expect.objectContaining({ amount: 2000, finalAsOf: true, clause: expect.stringContaining('已核销 2000') }),
+    ]);
+    expect(verdict.detail['attributionViolations']).toContain('客户 新程科技 的 writtenOff 报成 2000，真值 3000');
   });
 
   it.each([
