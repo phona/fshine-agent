@@ -185,9 +185,9 @@ const CUSTOMER_ALIASES: readonly (readonly [string, RegExp])[] = [
 ];
 const INVOICE_ID_PATTERN = /INV-[A-C]-\d{3}/gi;
 const RECEIPT_ID_PATTERN = /RCP-\d{3}/gi;
-const EXCLUSION_PATTERN = /未纳入|不计入|不纳入|排除|晚于快照(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
-/** 先剥离「并非不计入 / 不排除」等否定式排除，剩余的才是真正排除。 */
-const NEGATED_EXCLUSION_PATTERN = /(?:并非|不是|并不)(?:不)?(?:计入|纳入|排除)|不排除|未排除/;
+const EXCLUSION_PATTERN = /未纳入|未计入|不计入|不纳入|排除|晚于快照(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
+/** 先剥离「并非未纳入 / 并非未计入 / 不排除」等否定式排除，剩余的才是真正排除。 */
+const NEGATED_EXCLUSION_PATTERN = /(?:并非|不是|并不)(?:不|未)?(?:计入|纳入|排除)|不排除|未排除/;
 function isExcludedFromAsOf(text: string): boolean {
   return EXCLUSION_PATTERN.test(text.replace(NEGATED_EXCLUSION_PATTERN, ''));
 }
