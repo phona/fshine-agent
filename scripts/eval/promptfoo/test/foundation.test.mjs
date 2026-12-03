@@ -125,7 +125,7 @@ test('case catalog lints all fixed and migrated Sim cases and resolves bindings'
     ...Array.from({ length: 15 }, (_, i) => `E${String(i + 1).padStart(2, '0')}`),
     'SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
     'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
-    'SIM-INT-01', 'SIM-INT-02', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04',
+    'SIM-09', 'SIM-10', 'SIM-INT-01', 'SIM-INT-02', 'SIM-INT-03', 'SIM-INT-04',
   ]);
   assert.deepEqual(
     catalog.cases.filter((entry) => entry.kind === 'fixed').map((entry) => entry.trials),
