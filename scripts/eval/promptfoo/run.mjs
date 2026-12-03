@@ -10,6 +10,8 @@ import { REPO_ROOT, caseTrialDir, isInsideRoot, readJson, repoRelative } from '.
 import { simCaseFromYaml } from './runner/sim-cases.ts';
 import { assertSampleCap, SAMPLE_HARD_CAP } from '../sim/selection.ts';
 import { buildCompatibilitySummary } from './reports/compatibility-summary.ts';
+import { assertManualUpToDate, MANUAL_PATH, renderManual } from './reports/manual.ts';
+import { renderRunReport } from './reports/run-report.ts';
 
 function positiveInteger(value, label, max = Number.MAX_SAFE_INTEGER) {
   const parsed = Number(value);
@@ -26,7 +28,11 @@ function normalizeCaseToken(value) {
 }
 
 export function parseArgs(argv) {
+  const command = argv[0] !== undefined && !argv[0].startsWith('-') ? argv[0] : null;
+  const rest = command === null ? argv : argv.slice(1);
   const args = {
+    command,
+    commandArgs: [],
     suite: 'all',
     caseIds: [],
     outDir: null,
@@ -38,14 +44,15 @@ export function parseArgs(argv) {
     judgeSelftest: false,
     help: false,
   };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
+  for (let index = 0; index < rest.length; index += 1) {
+    const flag = rest[index];
     const value = () => {
-      const next = argv[++index];
+      const next = rest[++index];
       if (next === undefined || next.startsWith('--')) throw new Error(`${flag} 需要一个值`);
       return next;
     };
-    if (flag === '--suite') args.suite = value();
+    if (!flag.startsWith('-')) args.commandArgs.push(flag);
+    else if (flag === '--suite') args.suite = value();
     else if (flag === '--case' || flag === '--cases') args.caseIds.push(...value().split(',').map(normalizeCaseToken));
     else if (flag === '--out-dir' || flag === '--out') args.outDir = value();
     else if (flag === '--max-concurrency' || flag === '--concurrency') args.maxConcurrency = positiveInteger(value(), flag, 16);
@@ -58,12 +65,17 @@ export function parseArgs(argv) {
     else if (flag === '--help' || flag === '-h') args.help = true;
     else throw new Error(`未知参数：${flag}`);
   }
+  if (args.command !== null && !['manual', 'manual:check', 'report'].includes(args.command)) {
+    throw new Error(`未知子命令：${args.command}`);
+  }
   if (args.suite.trim() === '') throw new Error('--suite 不能为空');
   return args;
 }
 
 export function usage() {
   return [
+    '子命令：manual（生成 docs/eval/manual.md）；manual:check（无漂移 exit 0，漂移 exit 1）；report <run-dir>（把 compatibility-summary.json 与当前 YAML 合并为 <run-dir>/report.md）。',
+    '手册与报告渲染不加载 Promptfoo，也不调用模型或 oracle。',
     '用法：npm run eval -- [--suite fixed|sim|all|<exploration-dir>] [--case E01,E04|--cases E01,E04] [--trials N] [--trial N] [--out-dir <dir>|--out <dir>] [--concurrency 1–16|--max-concurrency 1–16] [--list]',
     'YAML 是 fixed/sim 的唯一用例目录；未给 --trials/--trial 时沿用 YAML trials，每个 case 由 Promptfoo options.repeat 展开为 case×trial。',
     '--suite <exploration-dir> 保留旧探索套件入口，仍由 Promptfoo provider 执行。',
@@ -253,6 +265,35 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(usage());
+    return;
+  }
+  if (args.command === 'manual' || args.command === 'manual:check') {
+    if (args.commandArgs.length > 0) throw new Error(`${args.command} 不接受位置参数`);
+    const generated = renderManual(loadCaseCatalog());
+    if (args.command === 'manual:check') {
+      try {
+        assertManualUpToDate(readFileSync(path.join(REPO_ROOT, MANUAL_PATH), 'utf8'), generated);
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+        return;
+      }
+      console.log(`[manual:check] ${MANUAL_PATH} 无漂移`);
+    } else {
+      mkdirSync(path.dirname(path.join(REPO_ROOT, MANUAL_PATH)), { recursive: true });
+      writeFileSync(path.join(REPO_ROOT, MANUAL_PATH), generated, 'utf8');
+      console.log(`[manual] ${MANUAL_PATH}`);
+    }
+    return;
+  }
+  if (args.command === 'report') {
+    if (args.commandArgs.length !== 1) throw new Error('report 需要且只接受一个 <run-dir>');
+    const outDir = resolveRunOutDir(args.commandArgs[0]);
+    const summary = readJson(path.join(outDir, 'compatibility-summary.json'));
+    const markdown = renderRunReport(summary, loadCaseCatalog(), path.relative(REPO_ROOT, outDir).split(path.sep).join('/'));
+    const reportPath = path.join(outDir, 'report.md');
+    writeFileSync(reportPath, markdown, 'utf8');
+    console.log(`[report] ${path.relative(REPO_ROOT, reportPath)} (${summary.rows.length} rows)`);
     return;
   }
   if (args.judgeSelftest) {
