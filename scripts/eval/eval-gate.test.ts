@@ -76,6 +76,14 @@ describe('eval-gate fail-closed completeness and safety', () => {
     const doc = summary(); (doc as any).rows[0].verdict = 'BLOCKED';
     expect(run(doc)).toBe(1);
   });
+  it.each(['FAIL', 'BLOCKED'])('rejects one %s among three trials at the nightly all-pass threshold', (verdict) => {
+    const doc = summary(['E01'], 3); (doc as any).rows[2].verdict = verdict;
+    expect(run(doc, {}, ['--expect-trials', '3', '--min-rate', '1.0'])).toBe(1);
+  });
+  it('rejects INCONCLUSIVE among three trials with infrastructure exit code at the nightly threshold', () => {
+    const doc = summary(['E01'], 3); (doc as any).rows[2].verdict = 'INCONCLUSIVE';
+    expect(run(doc, {}, ['--expect-trials', '3', '--min-rate', '1.0'])).toBe(2);
+  });
   it('rejects Promptfoo assertion failure even when verdict says PASS', () => {
     const doc = summary(); (doc as any).rows[0].success = false;
     expect(run(doc)).toBe(1);
