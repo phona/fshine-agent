@@ -79,9 +79,9 @@ export async function runSimCase(request: SimRunRequest): Promise<SidecarResult>
   try {
     oracle = resolveSimOracle(caseDef.oracleId);
     fixture = resolveFixtureDeclaration(caseDef.fixtureId);
-    sourceCase = loadSimCanary(caseDef.sourceCaseId);
+    sourceCase = loadSimCanary(caseDef.caseId);
     if (sourceCase.id !== caseDef.caseId) {
-      throw new Error(`YAML SimCase sourceCaseId 与 caseId 不一致：${caseDef.sourceCaseId}`);
+      throw new Error(`YAML SimCase caseId 不一致：${caseDef.caseId}`);
     }
     const projected = simCaseFromYaml(caseDef);
 
