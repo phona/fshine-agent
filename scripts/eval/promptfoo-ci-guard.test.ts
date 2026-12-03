@@ -11,6 +11,7 @@ const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
 /** 纯校验器供反向绊线使用：故意破坏任一接线必须报错。 */
 export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', text: string): string[] {
   const errors: string[] = [];
+  const expectedTrials = file === 'eval-real.yml' ? 1 : 3;
   const steps = Object.values((parse(text) as { jobs: Record<string, { steps: Array<{ run?: string; uses?: string; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown> }> }> }).jobs)
     .flatMap((job) => job.steps);
   const commands = steps.map((step) => step.run ?? '');
@@ -24,21 +25,27 @@ export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', te
   const run = runIndex < 0 ? undefined : commands[runIndex];
   if (lockTest <= installEval || lockTest >= runIndex) errors.push('p0-runner-lock tests must run after Promptfoo install and before model eval');
   if (lint <= installEval || test <= lint || runIndex <= test) errors.push('Promptfoo lint and deterministic tests must run before model eval');
-  if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ') || !run.includes('--trials 3')) {
-    errors.push('must run full fixed suite at 3 trials without case filtering');
+  if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ') || !run.includes(`--trials ${expectedTrials}`)) {
+    errors.push(`must run full fixed suite at ${expectedTrials} trial(s) without case filtering`);
   }
   const evalStep = steps.find((step) => step.run?.includes('run eval --'));
   if (evalStep?.['continue-on-error'] !== true) errors.push('per-sample eval failure must not skip the independent gate');
   const gateStep = steps.find((step) => step.run?.includes('eval-gate.mjs'));
   if (!gateStep?.if?.includes('always()')) errors.push('independent gate must run even after per-sample failures');
+  if (file === 'eval-real.yml' && gateStep?.['continue-on-error'] !== true) {
+    errors.push('single-trial eval-real gate must stay advisory and cannot fail the job');
+  }
+  if (file === 'eval-nightly.yml' && gateStep?.['continue-on-error'] === true) {
+    errors.push('three-trial eval-nightly gate must remain a hard gate');
+  }
   if (!commands.some((command) => command.includes('eval-gate.mjs') && command.includes(`--expect-cases ${EXPECTED}`)
-    && command.includes('--expect-trials 3'))) errors.push('gate must expect independent E01-E15 x 3 set');
+    && command.includes(`--expect-trials ${expectedTrials}`))) errors.push(`gate must expect independent E01-E15 x ${expectedTrials} set`);
   const artifact = steps.find((step) => step.uses === 'actions/upload-artifact@v4');
   if (artifact?.with?.['retention-days'] !== 30) errors.push('artifact retention must be 30 days');
   if (file === 'eval-real.yml') {
     const comment = commands.find((command) => command.includes('user-eval-comment.ts'));
-    if (comment === undefined || !comment.includes('compatibility-summary.json') || !comment.includes('--expect-trials 3')
-      || !comment.includes('--out .runtime/promptfoo/eval-real/comment.md')) errors.push('PR comment must render full Promptfoo matrix');
+    if (comment === undefined || !comment.includes('compatibility-summary.json') || !comment.includes('--expect-trials 1')
+      || !comment.includes('--out .runtime/promptfoo/eval-real/comment.md')) errors.push('PR comment must render full single-trial Promptfoo matrix');
     const commentStep = steps.findIndex((step) => step.run?.includes('user-eval-comment.ts'));
     const uploadStep = steps.findIndex((step) => step.uses === 'actions/upload-artifact@v4');
     if (commentStep < 0 || uploadStep < commentStep) errors.push('comment must be generated before artifact upload');
@@ -94,7 +101,7 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(checkEvalWorkflow(file, read(`.github/workflows/${file}`))).toEqual([]);
   });
 
-  it('reverse tripwire: filtering, missing install, missing lock tests, short retention and narrowed gate all turn red', () => {
+  it('reverse tripwire: eval-real filtering, missing checks, short retention and a three-trial hard gate all turn red', () => {
     const good = read('.github/workflows/eval-real.yml');
     expect(checkEvalWorkflow('eval-real.yml', good)).toEqual([]);
     const mutations = [
@@ -103,14 +110,32 @@ describe('Promptfoo CI / eval boundary', () => {
       good.replace('npm --prefix scripts/eval/promptfoo run lint', 'echo skipped'),
       good.replace('npm --prefix scripts/eval/promptfoo test', 'echo skipped'),
       good.replace('--suite fixed', '--suite fixed --case E01'),
-      good.replace('--trials 3', '--trials 1'),
-      good.replace('continue-on-error: true', 'continue-on-error: false'),
-      good.replace('      - name: Gate on per-case pass rate (independent expected set)\n        if: always()', '      - name: Gate on per-case pass rate (independent expected set)\n        if: success()'),
+      good.replace('--trials 1', '--trials 3'),
+      good.replace(/continue-on-error: true/, 'continue-on-error: false'),
+      good.replace('        if: always()\n        continue-on-error: true\n        run: node scripts/eval/eval-gate.mjs', '        if: success()\n        continue-on-error: true\n        run: node scripts/eval/eval-gate.mjs'),
+      good.replace('        if: always()\n        continue-on-error: true\n        run: node scripts/eval/eval-gate.mjs', '        if: always()\n        continue-on-error: false\n        run: node scripts/eval/eval-gate.mjs'),
       good.replace('retention-days: 30', 'retention-days: 14'),
       good.replace(`--expect-cases ${EXPECTED}`, '--expect-cases E01,E04'),
-      good.replace('--expect-trials 3', '--expect-trials 1'),
+      good.replace('--expect-trials 1', '--expect-trials 3'),
     ];
-    for (const mutation of mutations) expect(checkEvalWorkflow('eval-real.yml', mutation).length).toBeGreaterThan(0);
+    for (const [index, mutation] of mutations.entries()) {
+      expect(mutation, `mutation ${index} must change the workflow`).not.toBe(good);
+      expect(checkEvalWorkflow('eval-real.yml', mutation).length, `mutation ${index} must be rejected`).toBeGreaterThan(0);
+    }
+  });
+
+  it('reverse tripwire: nightly cannot be downgraded to one trial or made advisory', () => {
+    const good = read('.github/workflows/eval-nightly.yml');
+    expect(checkEvalWorkflow('eval-nightly.yml', good)).toEqual([]);
+    const mutations = [
+      good.replace('--trials 3', '--trials 1'),
+      good.replace('--expect-trials 3', '--expect-trials 1'),
+      good.replace('Gate completeness and safety (all 45 samples)\n        if: always()', 'Gate completeness and safety (all 45 samples)\n        if: always()\n        continue-on-error: true'),
+    ];
+    for (const mutation of mutations) {
+      expect(mutation).not.toBe(good);
+      expect(checkEvalWorkflow('eval-nightly.yml', mutation).length).toBeGreaterThan(0);
+    }
   });
 
   it('frozen criteria remain the single source: no oracle or verdict logic was copied into guards', () => {
