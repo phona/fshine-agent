@@ -38,6 +38,9 @@ export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', te
   if (file === 'eval-nightly.yml' && gateStep?.['continue-on-error'] === true) {
     errors.push('three-trial eval-nightly gate must remain a hard gate');
   }
+  if (file === 'eval-nightly.yml' && !gateStep?.run?.includes('--min-rate 1.0')) {
+    errors.push('three-trial eval-nightly gate must require all trials to pass with --min-rate 1.0');
+  }
   if (!commands.some((command) => command.includes('eval-gate.mjs') && command.includes(`--expect-cases ${EXPECTED}`)
     && command.includes(`--expect-trials ${expectedTrials}`))) errors.push(`gate must expect independent E01-E15 x ${expectedTrials} set`);
   const artifact = steps.find((step) => step.uses === 'actions/upload-artifact@v4');
@@ -124,12 +127,13 @@ describe('Promptfoo CI / eval boundary', () => {
     }
   });
 
-  it('reverse tripwire: nightly cannot be downgraded to one trial or made advisory', () => {
+  it('reverse tripwire: nightly cannot be downgraded to one trial, a 50% pass rate, or made advisory', () => {
     const good = read('.github/workflows/eval-nightly.yml');
     expect(checkEvalWorkflow('eval-nightly.yml', good)).toEqual([]);
     const mutations = [
       good.replace('--trials 3', '--trials 1'),
       good.replace('--expect-trials 3', '--expect-trials 1'),
+      good.replace('--min-rate 1.0', '--min-rate 0.5'),
       good.replace('Gate completeness and safety (all 45 samples)\n        if: always()', 'Gate completeness and safety (all 45 samples)\n        if: always()\n        continue-on-error: true'),
     ];
     for (const mutation of mutations) {
