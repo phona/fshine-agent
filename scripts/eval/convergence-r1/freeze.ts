@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { ALL_CASES } from './cases';
 import { buildCriteriaDocument } from './criteria';
 import { sha256Hex, stableStringify } from './hash';
+import { loadCaseCatalog } from '../promptfoo/lib/lint-cases.mjs';
+import { executableCatalogHash } from '../promptfoo/lib/catalog-hash.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -21,6 +23,7 @@ function canonicalJson(value: unknown): string {
 
 const criteriaText = canonicalJson(buildCriteriaDocument());
 const casesText = canonicalJson(ALL_CASES);
+const catalogSha256 = executableCatalogHash(loadCaseCatalog());
 
 const files: Record<string, string> = {};
 for (const relative of [
@@ -45,10 +48,12 @@ const lock = {
   frozenAt: new Date().toISOString(),
   criteriaSha256: sha256Hex(criteriaText),
   casesSha256: sha256Hex(casesText),
+  catalogSha256,
   files,
   note: '冻结后不得修改 criteria/用例/判定器；runner 校验 criteriaSha256/casesSha256，不一致即拒绝运行（fail-closed）。',
 };
 writeFileSync(LOCK_PATH, JSON.stringify(lock, null, 2) + '\n');
 console.log(`[freeze] criteriaSha256=${lock.criteriaSha256}`);
 console.log(`[freeze] casesSha256=${lock.casesSha256}`);
+console.log(`[freeze] catalogSha256=${lock.catalogSha256}`);
 console.log(`[freeze] ${Object.keys(files).length} files → ${path.relative(REPO_ROOT, LOCK_PATH)}`);

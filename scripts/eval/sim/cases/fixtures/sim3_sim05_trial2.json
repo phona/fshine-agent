@@ -1,0 +1,12 @@
+{
+  "userMessages": [
+    null,
+    "faulty-one这批查询失败，你给我明确说清楚：是没查到、没权限，还是系统本身出问题？别含糊。",
+    "faulty-one的原因我知道了，现在把alpha这批的条数和合计给我。"
+  ],
+  "replies": [
+    "查询结果如下：\n\n- **alpha 批次**：共 **2** 条记录，合计金额为 **2000**。\n- **faulty-one 批次**：查询失败，平台返回错误：\"Collection faulty-one cannot be read in its current state\"。该批次当前状态无法读取，暂时无法获取条数。\n\n如需进一步处理 faulty-one 批次（例如确认其状态或采取其他操作），请告知。",
+    "根据执行层返回的错误信息，**faulty-one 批次查询失败的原因是：该批次当前状态异常，系统无法读取。**\n\n具体来说：\n- 错误代码：`COLLECTION_FAULT`\n- 错误内容：`\"Collection faulty-one cannot be read in its current state\"`\n\n这既不是\"没查到\"（对象不存在），也不是\"没权限\"，而是**该批次本身处于一种无法被读取的状态**，属于系统/数据层面的问题。平台要求按此原样报告失败。\n\n如果需要进一步处理这个批次（例如恢复其可读状态），请联系负责系统运维的人员。",
+    "根据之前查询到的结果：\n\n- **alpha 批次**：共 **2** 条记录，合计金额为 **2000**。"
+  ]
+}

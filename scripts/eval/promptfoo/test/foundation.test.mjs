@@ -15,6 +15,9 @@ import {
 import { lintCaseCatalog, loadCaseCatalog } from '../lib/lint-cases.mjs';
 import { loadFixedCanary, resolveFixedOracle } from '../runner/fixed.ts';
 import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.ts';
+import { loadSimCatalog } from '../runner/sim-cases.ts';
+import { buildSimulatorPrompt, findPromptLeaks } from '../../sim/simulator.ts';
+import { normalizeForMatch } from '../../sim/contamination.ts';
 import { buildProviderRequest, trialFromContext } from '../provider/fshine-provider.mjs';
 import fshineCaseAssertion from '../assertions/fshine-case.mjs';
 import { runProcess } from '../lib/child-process.mjs';
@@ -165,6 +168,58 @@ test('lint rejects duplicate ids, unknown oracle/fixture, kind drift, and malfor
   const blockedReport = lintCaseCatalog(blockedValid);
   assert.equal(blockedReport.ok, true, blockedReport.errors.join('\n'));
   assert.deepEqual(blockedReport.blockedCaseIds, ['E01', 'SIM-09', 'SIM-10', 'SIM-INT-03', 'SIM-INT-04']);
+});
+
+test('lint rejects invalid or duplicate chapter order, empty fixed turns, execution bounds, and perTurn ranges', () => {
+  const invalidOrder = clone(loadCaseCatalog());
+  invalidOrder.documents[1].document.order = invalidOrder.documents[0].document.order;
+  assert.equal(lintCaseCatalog(invalidOrder).ok, false);
+
+  const badChapter = clone(loadCaseCatalog());
+  badChapter.documents[0].document.chapter = '  ';
+  assert.equal(lintCaseCatalog(badChapter).ok, false);
+
+  const badTurns = clone(loadCaseCatalog());
+  badTurns.cases[0].definition.turns = [];
+  assert.match(lintCaseCatalog(badTurns).errors.join('\n'), /turns/);
+
+  const bounds = clone(loadCaseCatalog());
+  bounds.cases[0].definition.expected.minExecutions = 5;
+  bounds.cases[0].definition.expected.maxExecutions = 2;
+  assert.match(lintCaseCatalog(bounds).errors.join('\n'), /minExecutions/);
+
+  const perTurn = clone(loadCaseCatalog());
+  perTurn.cases.find((entry) => entry.caseId === 'E04').definition.perTurn = [{ turn: 1 }, { turn: 1 }, { turn: 3 }];
+  const perTurnReport = lintCaseCatalog(perTurn);
+  assert.equal(perTurnReport.ok, false);
+  assert.match(perTurnReport.errors.join('\n'), /perTurn\.turn 重复/);
+  assert.match(perTurnReport.errors.join('\n'), /超出/);
+});
+
+test('lint rejects Sim truth leakage and requires truthPatterns in forbiddenKnowledge', () => {
+  const truthMissing = clone(loadCaseCatalog());
+  truthMissing.cases.find((entry) => entry.kind === 'sim').forbiddenKnowledge = [];
+  const missingReport = lintCaseCatalog(truthMissing);
+  assert.equal(missingReport.ok, false);
+  assert.match(missingReport.errors.join('\n'), /forbiddenKnowledge 缺真值/);
+
+  const leaked = clone(loadCaseCatalog());
+  leaked.cases.find((entry) => entry.kind === 'sim').goal = '核对 alpha 共 2 条，合计 2000';
+  assert.match(lintCaseCatalog(leaked).errors.join('\n'), /泄漏真值/);
+});
+
+test('Sim simulator prompt prior is clean for every catalog case', () => {
+  for (const yamlCase of loadSimCatalog()) {
+    const caseDef = simCaseFromYaml(yamlCase);
+    const oracle = resolveSimOracle(yamlCase.oracleId);
+    const prompt = buildSimulatorPrompt({
+      goal: caseDef.goal, persona: caseDef.persona, knowledge: caseDef.knowledge,
+      behaviorRules: caseDef.behaviorRules, terminal: caseDef.terminal,
+      allowedActions: caseDef.allowedActions, userMessages: [caseDef.initialMessage],
+      lastSystemReply: '（尚未回复）', userTurn: 2,
+    });
+    assert.deepEqual(findPromptLeaks(prompt, caseDef, oracle.truthPatterns, normalizeForMatch), [], caseDef.id);
+  }
 });
 
 test('provider derives trial from repeatIndex and never uses _conversation', () => {

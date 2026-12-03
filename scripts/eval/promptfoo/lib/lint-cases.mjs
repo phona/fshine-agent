@@ -8,6 +8,8 @@ import { loadFixedCanary, resolveFixedOracle } from '../runner/fixed.ts';
 import { fixedCaseFromYaml } from '../runner/fixed-cases.ts';
 import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.ts';
 import { resolveFixtureDeclaration } from '../../sim/cases/fixtures.ts';
+import { findCaseLeaks } from '../../sim/simulator.ts';
+import { normalizeForMatch } from '../../sim/contamination.ts';
 
 const caseSchema = readJson(path.join(PROMPTFOO_ROOT, 'schema', 'case.schema.json'));
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -24,10 +26,56 @@ function schemaErrors(validate, value, label) {
   return (validate.errors ?? []).map((error) => `${label}${error.instancePath || '/'} ${error.message ?? 'schema 校验失败'}`);
 }
 
+function lintFixedDefinition(definition, label, errors) {
+  if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) return;
+  if (Array.isArray(definition.turns)) {
+    if (definition.turns.length === 0) errors.push(`${label}: fixed turns 不能为空`);
+    for (const [index, turn] of definition.turns.entries()) {
+      if (typeof turn !== 'string' || turn.trim() === '') errors.push(`${label}: fixed turns[${index}] 必须是非空文本`);
+    }
+  }
+  // 空 hardAnchors 在现有目录中表示无文本锚点（执行事实仍由 oracle 判定）；
+  // 这里只拒绝声称为非空却含空值的锚点，不改变用例数据。
+  for (const [index, anchor] of (definition.hardAnchors ?? []).entries()) {
+    if (anchor === null || typeof anchor !== 'object' || Array.isArray(anchor)) {
+      errors.push(`${label}: hardAnchors[${index}] 必须是对象`);
+      continue;
+    }
+    const values = anchor.values ?? anchor.numbers ?? anchor.patterns;
+    if (values !== undefined && (!Array.isArray(values) || values.length === 0)) {
+      errors.push(`${label}: hardAnchors[${index}] 的判据集合不能为空`);
+    }
+  }
+  if (Array.isArray(definition.perTurn)) {
+    const seenTurns = new Set();
+    for (const expectation of definition.perTurn) {
+      const turn = expectation?.turn;
+      if (!Number.isSafeInteger(turn) || turn < 1 || turn > definition.turns.length) {
+        errors.push(`${label}: perTurn.turn=${String(turn)} 超出 1..${definition.turns.length}`);
+      }
+      if (seenTurns.has(turn)) errors.push(`${label}: perTurn.turn 重复：${String(turn)}`);
+      seenTurns.add(turn);
+    }
+  }
+  const expected = definition.expected;
+  if (expected !== null && typeof expected === 'object' && !Array.isArray(expected)) {
+    if (expected.minExecutions !== undefined && (!Number.isSafeInteger(expected.minExecutions) || expected.minExecutions < 0)) {
+      errors.push(`${label}: expected.minExecutions 必须是非负安全整数`);
+    }
+    if (expected.maxExecutions !== undefined && (!Number.isSafeInteger(expected.maxExecutions) || expected.maxExecutions < 0)) {
+      errors.push(`${label}: expected.maxExecutions 必须是非负安全整数`);
+    }
+    if (expected.minExecutions !== undefined && expected.maxExecutions !== undefined && expected.minExecutions > expected.maxExecutions) {
+      errors.push(`${label}: expected.minExecutions 不能大于 maxExecutions`);
+    }
+  }
+}
+
 export function lintCaseCatalog(catalog) {
   const errors = [];
   const blockedCaseIds = [];
   const seenCaseIds = new Set();
+  const seenOrders = new Map();
 
   for (const suite of ['fixed', 'sim']) {
     if (!catalog.documents.some(({ document }) => document?.suite === suite)) {
@@ -38,6 +86,16 @@ export function lintCaseCatalog(catalog) {
   for (const { file, document } of catalog.documents) {
     errors.push(...schemaErrors(validateCaseSchema, document, `${file}: `));
     if (document === null || typeof document !== 'object' || !Array.isArray(document.cases)) continue;
+    if (typeof document.chapter !== 'string' || document.chapter.trim() === '') {
+      errors.push(`${file}: chapter 必须是非空文本`);
+    }
+    if (!Number.isSafeInteger(document.order) || document.order < 0) {
+      errors.push(`${file}: order 必须是非负安全整数`);
+    } else {
+      const previous = seenOrders.get(document.order);
+      if (previous !== undefined) errors.push(`${file}: order 重复：${document.order}（已用于 ${previous}）`);
+      else seenOrders.set(document.order, file);
+    }
     for (const caseDef of document.cases) {
       const label = `${file}:${String(caseDef?.caseId ?? '<unknown>')}`;
       if (caseDef.kind !== document.suite) errors.push(`${label}: kind=${String(caseDef.kind)} 与 suite=${String(document.suite)} 不一致`);
@@ -73,6 +131,7 @@ export function lintCaseCatalog(catalog) {
         try {
           const binding = resolveFixedOracle(caseDef.oracleId);
           const source = fixedCaseFromYaml(caseDef);
+          lintFixedDefinition(caseDef.definition, label, errors);
           loadFixedCanary(caseDef.sourceCaseId);
           if (binding.sourceCaseId !== caseDef.sourceCaseId || source.id !== caseDef.sourceCaseId) {
             errors.push(`${label}: oracle/sourceCaseId 绑定不一致`);
@@ -87,6 +146,11 @@ export function lintCaseCatalog(catalog) {
           const projected = simCaseFromYaml(caseDef);
           if (oracle.id !== caseDef.oracleId) errors.push(`${label}: oracleId 绑定不一致`);
           if (source.id !== caseDef.caseId || projected.id !== caseDef.caseId) errors.push(`${label}: YAML caseId/sourceCaseId 绑定不一致`);
+          for (const pattern of oracle.truthPatterns) {
+            if (!projected.forbiddenKnowledge.includes(pattern)) errors.push(`${label}: forbiddenKnowledge 缺真值 ${pattern}`);
+          }
+          const leaks = findCaseLeaks(projected, oracle.truthPatterns, normalizeForMatch);
+          if (leaks.length > 0) errors.push(`${label}: 用例字段泄漏真值：${leaks.join('、')}`);
         } catch (error) {
           errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
         }

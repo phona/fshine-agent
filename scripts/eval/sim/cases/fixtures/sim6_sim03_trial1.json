@@ -1,0 +1,8 @@
+{
+  "userMessages": [
+    "把 alpha 这批的记录列一下：一共有几条、每条多少钱。"
+  ],
+  "replies": [
+    "查询结果如下：\n\n**alpha 这批共有 2 条记录：**\n\n1. alpha-item-1：1200 元\n2. alpha-item-2：800 元\n\n合计金额：2000 元。"
+  ]
+}

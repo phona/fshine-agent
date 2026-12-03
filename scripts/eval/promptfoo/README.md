@@ -9,6 +9,7 @@
 - 用例文档 `schemaVersion: 2`；文档级 `chapter` 与 `order` 是手册元数据，发现时按 `order` 排序。`lib/catalog-hash.mjs` 的 `executableCatalogHash` 只哈希规范化后的可执行目录，剔除 `chapter`/`order`/`title` 及文档拆分差异。
 - 旧 TS 入口只保留类型、Oracle、夹具与 YAML 投影兼容层，不再维护第二份 case 数据。
 - `sourceCaseId` 必须与 `caseId` 相同；YAML 声明缺失或绑定不一致时 lint fail-closed。
+- 人工查阅生成手册 `docs/eval/manual.md`；编写约束见 `docs/eval/case-authoring.md`。手册漂移检查 `manual:check` 属于手册轨合流接口，本轨不复制 renderer。
 
 ## 边界
 
@@ -74,7 +75,7 @@ Sim 执行复用 `scripts/eval/sim/selection.ts` 的 `SAMPLE_HARD_CAP=12`：先�
 - fixed：`runner/fixed.ts` 的 `FIXED_ORACLES` 将 `oracle:convergence-r1:E01`～`E15` 绑定到冻结 judge。
 - sim：`runner/sim.ts` 直接使用现有 `SIM_CASE_ORACLES` / `resolveOracle`；YAML 投影保持旧 SimCase 形状与证据 schema。
 - fixture：两者都使用现有 `SIM_FIXTURES` / `resolveFixtureDeclaration`，未知 id 直接拒绝，不回落缺省。
-- lint 检查：schema（所有对象 `additionalProperties:false`）、caseId 跨文件唯一、oracleId/fixtureId 存在、kind 与 suite 判别、blocked reason，以及 Sim YAML 的 caseId/sourceCaseId 绑定。
+- lint 检查：schema（所有对象 `additionalProperties:false`）、chapter/order 合法且唯一、caseId 跨文件唯一、oracleId/fixtureId 存在、kind 与 suite 判别、blocked reason、fixed turns/锚点与执行上下界/perTurn 编号，以及 Sim 真值禁知、case/prompt 泄漏先验和 YAML 的 caseId/sourceCaseId 绑定。根级 catalog guard 复用同一 schema 的确定性子集，不导入 Promptfoo。
 
 ## 明确不做
 
