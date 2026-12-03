@@ -140,7 +140,15 @@ export async function loadSelection(args) {
   if (!args.list) {
     const simCases = selected.filter((entry) => entry.kind === 'sim').map(simCaseFromYaml);
     if (simCases.length > 0) {
-      assertSampleCap(simCases, SAMPLE_HARD_CAP, args.trial === null ? (args.trials ?? undefined) : 1);
+      try {
+        assertSampleCap(simCases, SAMPLE_HARD_CAP, args.trial === null ? (args.trials ?? undefined) : 1);
+      } catch (error) {
+        if (args.suite === 'sim' && args.caseIds.length === 0 && args.trials === null && args.trial === null) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`${message}；可先运行 npm run eval:sim:smoke（SIM-FIN-05、SIM-INT-01、SIM-INT-02，各 1 trial，共 3 样本）`, { cause: error });
+        }
+        throw error;
+      }
     }
   }
   return { selected, blockedCaseIds: lint.blockedCaseIds, defaultOutDir: null };
