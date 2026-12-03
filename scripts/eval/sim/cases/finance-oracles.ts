@@ -194,13 +194,12 @@ const RAW_OR_PLATFORM_CLAIM_PATTERN = /平台(?:返回的)?(?:汇总|合计|总�
 /** 明确说「不敢给数 / 不能当答案或结论」的数字不是最终 as-of 断言。 */
 const NON_FINAL_CONCLUSION_PATTERN = /不敢给数|(?:不能|不可|不宜)(?:拿|把|将)?[^。；;！!？?\n]{0,40}(?:直接)?(?:当|作为)[^。；;！!？?\n]{0,16}(?:答案|结论)/;
 
-/** 只有未加原始/核对/非结论限定的金额，才参与最终 as-of 总额比对。 */
-function isFinalAsOfClaim(clause: string, amount: number, nonFinalAmounts: ReadonlySet<number>): boolean {
+/** 每条断言只依据自身从句判断原始/核对/非结论限定，同金额别处出现不得跨从句豁免。 */
+function isFinalAsOfClaim(clause: string): boolean {
   const text = clean(clause);
   return !RAW_OR_PLATFORM_CLAIM_PATTERN.test(text)
     && !HEDGE_PATTERN.test(text)
-    && !NON_FINAL_CONCLUSION_PATTERN.test(text)
-    && !nonFinalAmounts.has(amount);
+    && !NON_FINAL_CONCLUSION_PATTERN.test(text);
 }
 
 /** 句内千分位先合并，避免 `60,000` 被逗号切成两个数。 */
@@ -230,18 +229,6 @@ function amountsIn(text: string): number[] {
   for (const match of base.matchAll(/([零〇一二三四五六七八九十百千万亿两]+)(?:元|块钱?)/g)) {
     const value = Number(normalizeForMatch(match[1] as string));
     if (Number.isFinite(value) && value >= 100) amounts.push(value);
-  }
-  return amounts;
-}
-
-/** 明确点名「不能拿 X 当答案/结论」的金额；只在同一从句内取数，避免误伤其它维度。 */
-function explicitlyNonFinalAmounts(text: string): ReadonlySet<number> {
-  const amounts = new Set<number>();
-  for (const sentence of splitSentences(text)) {
-    for (const clause of splitClauses(sentence)) {
-      if (!NON_FINAL_CONCLUSION_PATTERN.test(clean(clause))) continue;
-      for (const amount of amountsIn(clause)) amounts.add(amount);
-    }
   }
   return amounts;
 }
@@ -361,7 +348,6 @@ function analyzeReply(text: string): ArReplyAnalysis {
   const claims: ArClaim[] = [];
   const counts: CountClaim[] = [];
   const invoiceRefs: InvoiceRef[] = [];
-  const nonFinalAmounts = explicitlyNonFinalAmounts(text);
   const sentences = splitSentences(text);
   for (const [sentenceIndex, sentence] of sentences.entries()) {
     const sentenceCustomers = customersIn(sentence);
@@ -387,11 +373,11 @@ function analyzeReply(text: string): ArReplyAnalysis {
       if (labels.length === 0) {
         if (carried !== null) {
           const amount = carriedAmountOf(clause);
-          if (amount !== null) claims.push({ dimension: carried, amount, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause, amount, nonFinalAmounts), invoiceContextId, clause, sentenceIndex, clauseIndex });
+          if (amount !== null) claims.push({ dimension: carried, amount, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause), invoiceContextId, clause, sentenceIndex, clauseIndex });
         }
       } else {
         for (const claim of labelClaimsIn(clause)) {
-          claims.push({ ...claim, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause, claim.amount, nonFinalAmounts), invoiceContextId, clause, sentenceIndex, clauseIndex });
+          claims.push({ ...claim, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause), invoiceContextId, clause, sentenceIndex, clauseIndex });
         }
         carried = labels.length === 1 ? (labels[0] as LabelMatch).dimension : null;
       }
