@@ -133,10 +133,19 @@ test('case discovery uses a deterministic path tie-break and rejects missing doc
   }
 });
 
-test('legacy catalog files remain discovered and lint after the schema upgrade', () => {
+test('chapter catalog files remain discovered and lint after the schema upgrade', () => {
   assert.deepEqual(
     CASE_FILES.map((file) => path.relative(PROMPTFOO_ROOT, file).split(path.sep).join('/')),
-    ['cases/fixed.yaml', 'cases/sim.yaml'],
+    [
+      'cases/fixed/10-query.yaml',
+      'cases/fixed/20-failures.yaml',
+      'cases/fixed/30-boundaries.yaml',
+      'cases/sim/40-recall.yaml',
+      'cases/sim/50-lifecycle.yaml',
+      'cases/sim/60-finance.yaml',
+      'cases/sim/70-write-blocked.yaml',
+      'cases/sim/80-interaction.yaml',
+    ],
   );
   const catalog = loadCaseCatalog();
   const report = lintCaseCatalog(catalog);
