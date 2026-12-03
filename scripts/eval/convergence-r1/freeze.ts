@@ -1,5 +1,5 @@
 /**
- * 判据冻结工具：把 criteria + 12 用例文件 + 判定器表面的 sha256 写入 criteria.lock。
+ * 判据冻结工具：把 criteria + 章节 YAML 用例目录 + 判定器表面的 sha256 写入 criteria.lock。
  *
  * 用法（冻结后判据/用例/判定器不得再改；run 时 runner 会校验 criteria.lock）：
  *   node --import tsx scripts/eval/convergence-r1/freeze.ts
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ALL_CASES } from './cases';
 import { buildCriteriaDocument } from './criteria';
 import { sha256Hex, stableStringify } from './hash';
-import { loadCaseCatalog } from '../promptfoo/lib/lint-cases.mjs';
+import { loadCaseDocuments } from '../promptfoo/lib/paths.mjs';
 import { executableCatalogHash } from '../promptfoo/lib/catalog-hash.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,14 @@ function canonicalJson(value: unknown): string {
 
 const criteriaText = canonicalJson(buildCriteriaDocument());
 const casesText = canonicalJson(ALL_CASES);
-const catalogSha256 = executableCatalogHash(loadCaseCatalog());
+const catalog = {
+  documents: loadCaseDocuments<{
+    schemaVersion: 2;
+    suite: 'fixed' | 'sim';
+    cases: readonly unknown[];
+  }>(),
+};
+const catalogSha256 = executableCatalogHash(catalog);
 
 const files: Record<string, string> = {};
 for (const relative of [
@@ -34,7 +41,7 @@ for (const relative of [
   'evidence.ts',
   'selftest.ts',
   'run-trial.ts',
-  '../promptfoo/cases/fixed.yaml',
+  ...catalog.documents.map(({ file }) => `../promptfoo/${file}`),
   '../promptfoo/runner/fixed.ts',
   '../promptfoo/runner/fixed-cases.ts',
   '../promptfoo/runner/fixed-oracles.ts',
