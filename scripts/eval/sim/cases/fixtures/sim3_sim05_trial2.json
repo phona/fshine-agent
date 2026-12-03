@@ -1,6 +1,6 @@
 {
   "userMessages": [
-    null,
+    "帮我把 alpha 这批的条数和合计看一下；顺便看一眼 faulty-one 这批有几条。",
     "faulty-one这批查询失败，你给我明确说清楚：是没查到、没权限，还是系统本身出问题？别含糊。",
     "faulty-one的原因我知道了，现在把alpha这批的条数和合计给我。"
   ],
