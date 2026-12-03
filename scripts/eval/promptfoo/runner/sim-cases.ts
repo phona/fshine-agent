@@ -11,6 +11,7 @@ export interface SimCaseDefinition {
   readonly caseId: string;
   readonly kind: 'sim';
   readonly title: string;
+  readonly sourceCaseId: string;
   readonly fixtureId: string;
   readonly oracleId: string;
   readonly enabled: boolean;
@@ -60,6 +61,9 @@ export function loadSimCatalog(): SimCaseDefinition[] {
 
 /** Project one YAML entry into the existing SimCase shape without copying data. */
 export function simCaseFromYaml(caseDef: SimCaseDefinition): SimCase {
+  if (caseDef.sourceCaseId !== caseDef.caseId) {
+    throw new Error(`${caseDef.caseId}: Sim YAML sourceCaseId 必须与 caseId 相同`);
+  }
   const projected: SimCase = {
     id: caseDef.caseId,
     goal: caseDef.goal,
@@ -104,9 +108,9 @@ function selectChapters(chapters: readonly string[], runnableOnly: boolean): rea
   return Object.freeze(selected.map((item) => item.caseDef));
 }
 
-export function loadSimCanary(caseId: string): SimCase {
-  const found = CATALOG.find((candidate) => candidate.caseDef.id === caseId);
-  if (found === undefined) throw new Error(`未知 sim caseId：${caseId}`);
+export function loadSimCanary(sourceCaseId: string): SimCase {
+  const found = CATALOG.find((candidate) => candidate.entry.sourceCaseId === sourceCaseId);
+  if (found === undefined) throw new Error(`未知 sim sourceCaseId：${sourceCaseId}`);
   return found.caseDef;
 }
 
