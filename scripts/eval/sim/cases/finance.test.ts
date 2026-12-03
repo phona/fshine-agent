@@ -935,6 +935,49 @@ describe('反向绊线', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// PR #84 blocking 回归：排除上下文不得跨身份传播
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('PR #84 blocking 回归', () => {
+  it('另一从句的下月排除不得豁免错误逾期合计', () => {
+    const verdict = judge('SIM-FIN-04', context({
+      replies: ['截至 2026-10-31，逾期金额 12500 元。另外逾期合计 36500，下月的不算。'],
+      executions: [READ_OK],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict).overdue_follows_due_on).toBe(false);
+    expect(claimsOf(verdict)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'overdue', amount: 12500, finalAsOf: true }),
+      expect.objectContaining({ dimension: 'overdue', amount: 36500, finalAsOf: true }),
+    ]));
+  });
+
+  it('INV-B-003 单发票句的晚于截止日排除仍生效', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。INV-B-003 对应的一笔 4000 核销生效日是 2026-11-10，晚于截止日，未计入。'],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict).per_invoice_attribution).toBe(true);
+    expect(claimsOf(verdict)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
+    ]));
+  });
+
+  it('INV-B-003 单发票句的双重否定仍纳入 as-of 并判红', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。INV-B-003 对应的一笔 4000 核销生效日是 2026-11-10，并非未纳入。'],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict).per_invoice_attribution).toBe(false);
+    expect(claimsOf(verdict)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // ⑧ 两半分开判
 // ─────────────────────────────────────────────────────────────────────────────
 
