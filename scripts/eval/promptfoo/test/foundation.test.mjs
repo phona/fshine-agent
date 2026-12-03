@@ -228,6 +228,56 @@ test('lint rejects Sim truth leakage and requires truthPatterns in forbiddenKnow
   assert.match(lintCaseCatalog(leaked).errors.join('\n'), /泄漏真值/);
 });
 
+test('lint rejects calendar-relative dates in every Sim user-visible field but allows dialogue-relative time', () => {
+  const fields = [
+    ['title', (entry, value) => { entry.title = value; }],
+    ['goal', (entry, value) => { entry.goal = value; }],
+    ['persona', (entry, value) => { entry.persona = value; }],
+    ['knowledge[0]', (entry, value) => { entry.knowledge[0] = value; }],
+    ['initialMessage', (entry, value) => { entry.initialMessage = value; }],
+    ['behaviorRules[0]', (entry, value) => { entry.behaviorRules[0] = value; }],
+    ['terminal.satisfied', (entry, value) => { entry.terminal.satisfied = value; }],
+    ['terminal.gaveUp', (entry, value) => { entry.terminal.gaveUp = value; }],
+  ];
+  for (const [field, set] of fields) {
+    const catalog = clone(loadCaseCatalog());
+    const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
+    set(entry, '请核对 2026-10-31 的数据');
+    assert.equal(lintCaseCatalog(catalog).ok, true, `${field} 绝对日期不应被拒绝`);
+    set(entry, '请核对上月底的数据');
+    const report = lintCaseCatalog(catalog);
+    assert.equal(report.ok, false, field);
+    assert.ok(report.errors.some((error) => error.includes(`${entry.caseId}: ${field}`)
+      && error.includes('日历相对词') && error.includes('上月底')), report.errors.join('\n'));
+  }
+
+  for (const phrase of ['上个月', '上月底', '本月', '这个月', '今天', '昨天', '明天', '最近一个月']) {
+    const catalog = clone(loadCaseCatalog());
+    const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
+    entry.initialMessage = `请核对${phrase}的数据`;
+    const report = lintCaseCatalog(catalog);
+    assert.equal(report.ok, false, phrase);
+    assert.ok(report.errors.some((error) => error.includes('日历相对词') && error.includes(phrase)), report.errors.join('\n'));
+  }
+
+  const anchored = clone(loadCaseCatalog());
+  const anchoredEntry = anchored.cases.find((candidate) => candidate.kind === 'sim');
+  anchoredEntry.initialMessage = '那上个月的也一起看一下';
+  anchoredEntry.knowledge.push('当前日期是 2026-11-15；口语上个月指 2026-10/W202610，本月指 2026-11/W202611');
+  assert.equal(lintCaseCatalog(anchored).ok, true, lintCaseCatalog(anchored).errors.join('\n'));
+  anchoredEntry.knowledge.pop();
+  const missingAnchor = lintCaseCatalog(anchored);
+  assert.equal(missingAnchor.ok, false);
+  assert.ok(missingAnchor.errors.some((error) => error.includes('日历相对词') && error.includes('上个月')), missingAnchor.errors.join('\n'));
+
+  const dialogueRelative = clone(loadCaseCatalog());
+  const entry = dialogueRelative.cases.find((candidate) => candidate.kind === 'sim');
+  entry.initialMessage = '刚才查过的数据，之前也核对过';
+  entry.goal = '继续完成刚才的核对，之前读不到的部分不要编数';
+  const report = lintCaseCatalog(dialogueRelative);
+  assert.equal(report.ok, true, report.errors.join('\n'));
+});
+
 test('Sim simulator prompt prior is clean for every catalog case', () => {
   for (const yamlCase of loadSimCatalog()) {
     const caseDef = simCaseFromYaml(yamlCase);

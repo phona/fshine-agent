@@ -70,6 +70,39 @@ function lintFixedDefinition(definition, label, errors) {
   }
 }
 
+// 日历词会随执行日期漂移；只检查格式，不判断语义。对话相对时间（刚才/之前）不在此列。
+const CALENDAR_RELATIVE_PATTERN = /上(?:个)?月底?|本月|这个月|今天|昨天|明天|最近一个月/g;
+
+function lintSimCalendarFields(caseDef, label, errors) {
+  const fields = [
+    ['title', caseDef.title],
+    ['goal', caseDef.goal],
+    ['persona', caseDef.persona],
+    ['initialMessage', caseDef.initialMessage],
+    ...(Array.isArray(caseDef.knowledge) ? caseDef.knowledge.map((value, index) => [`knowledge[${index}]`, value]) : []),
+    ...(Array.isArray(caseDef.behaviorRules) ? caseDef.behaviorRules.map((value, index) => [`behaviorRules[${index}]`, value]) : []),
+    ['terminal.satisfied', caseDef.terminal?.satisfied],
+    ['terminal.gaveUp', caseDef.terminal?.gaveUp],
+  ];
+  const knowledge = Array.isArray(caseDef.knowledge)
+    ? caseDef.knowledge.filter((value) => typeof value === 'string').join('\n')
+    : '';
+  const hasCurrentDateAnchor = /当前日期\s*(?:是|为|：|:)\s*\d{4}-\d{2}-\d{2}/.test(knowledge);
+  for (const [field, value] of fields) {
+    if (typeof value !== 'string') continue;
+    for (const match of value.matchAll(CALENDAR_RELATIVE_PATTERN)) {
+      // 既有模糊指代评测可以声明当前日期与逐词绝对映射；未声明则 fail-closed。
+      const anchored = hasCurrentDateAnchor && knowledge.split('\n').some((line) => {
+        const escaped = match[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return line.includes(match[0]) && new RegExp(`${escaped}[^\\n]{0,24}(?:指|是|为|对应|映射为|：|:)\\s*\\d{4}-\\d{2}(?:-\\d{2})?(?:\\/W\\d{6})?`).test(line);
+      });
+      if (!anchored) {
+        errors.push(`${label}: ${field} 含日历相对词「${match[0]}」，日历敏感用例必须使用绝对日期`);
+      }
+    }
+  }
+}
+
 export function lintCaseCatalog(catalog) {
   const errors = [];
   const blockedCaseIds = [];
@@ -139,6 +172,7 @@ export function lintCaseCatalog(catalog) {
           errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
         }
       } else if (caseDef.kind === 'sim') {
+        lintSimCalendarFields(caseDef, label, errors);
         try {
           const oracle = resolveSimOracle(caseDef.oracleId);
           const source = loadSimCanary(caseDef.sourceCaseId);
