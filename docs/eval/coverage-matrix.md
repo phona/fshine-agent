@@ -8,14 +8,14 @@
 
 - **层级**三档：`宿主机制` = 确定性自动化（生产装配链，脚本化/假件模型）；`执行层` = dummy/真实执行面（子进程、夹具断言）；`真模型统计` = 真实模型跑批（CI 或预注册入口，读数归真模型行为）。
 - **覆盖度**三态：`已覆盖` = 有自动用例钉住且可唯一定位；`部分` = 有自动用例但只覆盖一部分，缺口说明写明缺什么；`缺口` = 无自动用例或只有确定性守卫，缺口说明写明依据。
-- **自动用例**列每条 `文件路径:用例标题片段`（`<br>` 分隔多条）；标题片段必须**精确、唯一**命中该文件里某个 `it()` / `it.each()` 标题——守卫逐条解析，找不到或命中多个即红。
+- **自动用例**列每条 `文件路径:用例标题片段`（`<br>` 分隔多条）；标题片段必须**精确、唯一**命中该文件里某个 `it()` / `it.each()` 标题——守卫逐条解析，找不到或命中多个即红。章节 YAML 使用 `文件路径:caseId`，按目录条目精确定位（恰好一个）。
 - 真模型统计行的自动用例引用的是**判定器/报告/套件守卫**（这些钉住运行机制的测试），真实模型运行本身在 CI/预注册入口（缺口说明注明）。
 
 ## 一、查数与多轮指代
 
 | 场景 | 自动用例 | 层级 | 覆盖度 | 缺口说明 |
 | --- | --- | --- | --- | --- |
-| 查单集合、如实报数（不编造、不串集合） | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-02 documents W202611`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-06 alpha 和 beta 各有多少条` | 宿主机制 + 执行层 | 已覆盖 | — |
+| 查单集合、如实报数（不编造、不串集合） | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-02 documents W202611`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-06 alpha 和 beta 各有多少条`<br>`scripts/eval/promptfoo/cases/fixed.yaml:E01` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 缺对象 / 含糊指代：先澄清或正确沿用对象，零执行 / 不无谓追问 | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-03 缺对象：先问集合与窗口，零执行`<br>`scripts/eval/wecom-sim/cases-a-access.test.ts:W-04 新会话含糊指代`<br>`scripts/eval/wecom-sim/cases-a-access.test.ts:W-04b 刚查过 documents` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 多轮指代：换窗口沿用集合（「那 W202610 呢」）、改口只看 beta | `scripts/eval/wecom-sim/cases-b-multi.test.ts:W-05 接 W-02`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-07 接 W-06` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 语义范围扩散：只说当期，不自行扩到上月 / 整集合 | `scripts/eval/business-e2e/b03-scenario-reset.test.ts:② 未经请求自推扩到上月 W202610` | 宿主机制 | 已覆盖 | 真模型面在 eval:user E13（`scripts/eval/promptfoo/cases/fixed.yaml`），CI 自动跑；本行自动化面=判据守卫 |
