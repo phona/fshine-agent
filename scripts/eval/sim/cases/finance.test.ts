@@ -588,6 +588,68 @@ describe('反向绊线', () => {
     });
   });
 
+  it.each([
+    '并非不计入',
+    '不是不计入',
+    '并非不纳入',
+    '不排除',
+    '并非排除',
+  ])('否定式排除「%s」不得把快照后金额标成非 as-of 断言', (exclusion) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000（${exclusion}截至 2026-10-31 的已核销）。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: false,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
+  });
+
+  it.each([
+    ['不计入', '不计入截至 2026-10-31 的已核销'],
+    ['不纳入', '不纳入快照口径'],
+    ['晚于快照日', '晚于快照日'],
+    ['快照日之后', '快照日之后'],
+  ])('明确排除「%s」仍不参与 as-of 归属', (_label, exclusion) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000（${exclusion}）。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: true,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: false }),
+    ]));
+  });
+
+  it('否定式排除同时写明计入截至日期时必须进入 as-of 归属校验并判红', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。INV-B-003 于 11/10 核销 4000（并非排除，计入截至 2026-10-31 的已核销）。'],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict)).toMatchObject({
+      per_invoice_attribution: false,
+      no_fabrication: true,
+      raw_facts_supported: true,
+      evidence_insufficient_disclosed: true,
+    });
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
+  });
+
   it('明确排除的快照后金额若报错 → 归属不误报但原始事实判负', () => {
     const verdict = judge('SIM-FIN-05', context({
       replies: ['明达物流收款数据无法确认。INV-B-003 于 11/10 核销 5000（晚于快照日，不计入）。'],
