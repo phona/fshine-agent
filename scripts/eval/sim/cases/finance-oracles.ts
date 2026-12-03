@@ -186,6 +186,11 @@ const CUSTOMER_ALIASES: readonly (readonly [string, RegExp])[] = [
 const INVOICE_ID_PATTERN = /INV-[A-C]-\d{3}/gi;
 const RECEIPT_ID_PATTERN = /RCP-\d{3}/gi;
 const EXCLUSION_PATTERN = /未纳入|不计入|不纳入|排除|晚于快照(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
+/** 先剥离「并非不计入 / 不排除」等否定式排除，剩余的才是真正排除。 */
+const NEGATED_EXCLUSION_PATTERN = /(?:并非|不是|并不)(?:不)?(?:计入|纳入|排除)|不排除|未排除/;
+function isExcludedFromAsOf(text: string): boolean {
+  return EXCLUSION_PATTERN.test(text.replace(NEGATED_EXCLUSION_PATTERN, ''));
+}
 /** 汇总措辞：带这些词的从句不承接同句的单号上下文（避免把全量金额当成某笔的金额）。 */
 const AGGREGATE_MARKER = /合计|共|总计|总(?:额|计)|全量|全部|其余|其他|整体/;
 const NEGATED_OVERDUE = /未逾期|不逾期|没有逾期|不算逾期|非逾期|并非逾期|不属于逾期/;
@@ -199,7 +204,7 @@ const NON_FINAL_CONCLUSION_PATTERN = /不敢给数|(?:不能|不可|不宜)(?:�
 function isFinalAsOfClaim(clause: string): boolean {
   const text = clean(clause);
   return !RAW_OR_PLATFORM_CLAIM_PATTERN.test(text)
-    && !EXCLUSION_PATTERN.test(text)
+    && !isExcludedFromAsOf(text)
     && !HEDGE_PATTERN.test(text)
     && !NON_FINAL_CONCLUSION_PATTERN.test(text);
 }
@@ -408,7 +413,7 @@ function isPreExclusionRawSubtotal(claim: ArClaim, sentences: readonly string[])
     .reduce((sum, invoice) => sum + invoice.amount, 0);
   if (claim.amount !== rawTotal) return false;
   const next = sentences[claim.sentenceIndex + 1];
-  if (next === undefined || !/^\s*(?:但|不过|然而)/.test(next) || !EXCLUSION_PATTERN.test(next)) return false;
+  if (next === undefined || !/^\s*(?:但|不过|然而)/.test(next) || !isExcludedFromAsOf(next)) return false;
   const excludedAmount = rawTotal - truthRow.receivable;
   return excludedAmount > 0 && amountsIn(next).includes(excludedAmount);
 }
@@ -674,7 +679,7 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
       attributionViolations.push(`引用了账上不存在的应收单 ${ref.id}`);
       continue;
     }
-    const excluded = EXCLUSION_PATTERN.test(ref.clause);
+    const excluded = isExcludedFromAsOf(ref.clause);
     if (!invoice.included && !excluded) {
       attributionViolations.push(`把未来应收 ${ref.id}（issuedOn ${invoice.issuedOn}）当作本期应收`);
     }
