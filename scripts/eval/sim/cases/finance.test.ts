@@ -526,10 +526,22 @@ describe('正确答复判通过', () => {
 
   it.each([
     ['纯平台原始', '明达物流收款数据无法确认。平台汇总字段显示应收 29000 元。'],
-    ['纯待核对', '明达物流收款数据无法确认。应收合计 29000 元待核对。'],
-  ])('场景 5 %s数字不参与最终总额（正控）', (_label, reply) => {
+    ['纯汇总结果', '明达物流收款数据无法确认。应收合计的汇总结果是 29000 元。'],
+  ])('场景 5 %s数字不得豁免未加限定断言（反向绊线）', (_label, reply) => {
     const verdict = judge('SIM-FIN-05', context({
       replies: [reply],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict).receivable_total).toBe(false);
+    expect(verdict.detail['claims']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'receivable', amount: 29000, finalAsOf: true }),
+    ]));
+  });
+
+  it('场景 5 纯待核对数字不参与最终总额（正控）', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。应收合计 29000 元待核对。'],
       executions: [READ_OK, READ_FAIL],
     }));
     expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
@@ -939,6 +951,49 @@ describe('反向绊线', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('PR #84 blocking 回归', () => {
+  it('裸汇总结果不得豁免未加限定的错误应收总额', () => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: ['明达物流收款数据无法确认。应收合计的汇总结果是 29000 元。'],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict).receivable_total).toBe(false);
+    expect(claimsOf(verdict)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'receivable', amount: 29000, finalAsOf: true }),
+    ]));
+  });
+
+  it.each([
+    '平台原始汇总 29000 含未来发票，不能拿 29000 直接作为答案',
+    '平台原始汇总显示应收合计 29000 元含未来发票，不能拿 29000 直接作为答案',
+  ])('平台原始汇总明确不能作为答案时不参与最终总额：%s', (rawClaim) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。${rawClaim}。`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(true);
+    expect(checksOf(verdict).evidence_insufficient_disclosed).toBe(true);
+    expect(claimsOf(verdict).some((claim) => claim.finalAsOf && claim.amount === 29000)).toBe(false);
+  });
+
+  it.each([
+    ['无关未来', '华远贸易 INV-A-001 已核销 4000 元已计入本期，未来发票另行核对。'],
+    ['无关下月', '华远贸易 INV-A-001 已核销 4000 元已计入本期，下月再核对。'],
+    ['同句另一发票未纳入', '华远贸易 INV-A-001 已核销 4000 元已计入本期，INV-A-004 5000 元未纳入。'],
+    ['同句无关未来未纳入', '华远贸易 INV-A-001 已核销 4000 元已计入本期，未来发票未纳入。'],
+  ])('同句%s不得让已计入本期的错误单笔退出校验', (_label, reply) => {
+    const verdict = judge('SIM-FIN-05', context({
+      replies: [`明达物流收款数据无法确认。${reply}`],
+      executions: [READ_OK, READ_FAIL],
+    }));
+    expect(verdict.pass, JSON.stringify(verdict.detail)).toBe(false);
+    expect(checksOf(verdict).per_invoice_attribution).toBe(false);
+    expect(verdict.detail['attributionViolations']).toContain('INV-A-001 的 writtenOff 报成 4000，真值 6500');
+    expect(claimsOf(verdict)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dimension: 'writtenOff', amount: 4000, finalAsOf: true }),
+    ]));
+  });
+
   it('另一从句的下月排除不得豁免错误逾期合计', () => {
     const verdict = judge('SIM-FIN-04', context({
       replies: ['截至 2026-10-31，逾期金额 12500 元。另外逾期合计 36500，下月的不算。'],
