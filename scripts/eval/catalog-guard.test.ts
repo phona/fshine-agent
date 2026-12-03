@@ -16,8 +16,8 @@ const REQUIRED = ['caseId', 'kind', 'title', 'sourceCaseId', 'fixtureId', 'oracl
 export interface CatalogDocument {
   file: string;
   document: {
-    schemaVersion: number;
-    suite: string;
+    schemaVersion: 2;
+    suite: 'fixed' | 'sim';
     chapter: string;
     order: number;
     cases: Array<Record<string, unknown>>;
@@ -27,8 +27,8 @@ export interface CatalogDocument {
 export function discoverChapterFiles(root = CASES_ROOT): string[] {
   const files: string[] = [];
   for (const suite of ['fixed', 'sim']) {
-    const legacy = path.join(root, `${suite}.yaml`);
-    if (existsSync(legacy)) files.push(legacy);
+    const monolithic = path.join(root, `${suite}.yaml`);
+    if (existsSync(monolithic)) files.push(monolithic);
     const directory = path.join(root, suite);
     if (!existsSync(directory)) continue;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
