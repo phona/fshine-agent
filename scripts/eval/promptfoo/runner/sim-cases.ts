@@ -1,4 +1,4 @@
-/** YAML is the only executable source of SimCase data. */
+/** Chaptered YAML is the only executable source of SimCase data. */
 import {
   validateSimCase,
   type SimActionKind,
@@ -11,7 +11,6 @@ export interface SimCaseDefinition {
   readonly caseId: string;
   readonly kind: 'sim';
   readonly title: string;
-  readonly sourceCaseId: string;
   readonly fixtureId: string;
   readonly oracleId: string;
   readonly enabled: boolean;
@@ -35,17 +34,32 @@ export interface BlockedInteractionCase {
   readonly blockedBy: string;
 }
 
-export function loadSimCatalog(): SimCaseDefinition[] {
-  return loadCaseDocuments<{ suite: string; cases: SimCaseDefinition[] }>()
+interface SimChapterDocument {
+  readonly suite: string;
+  readonly chapter: string;
+  readonly order: number;
+  readonly cases: SimCaseDefinition[];
+}
+
+interface SimCatalogItem {
+  readonly chapter: string;
+  readonly order: number;
+  readonly entry: SimCaseDefinition;
+  readonly caseDef: SimCase;
+}
+
+function loadSimChapters(): SimChapterDocument[] {
+  return loadCaseDocuments<SimChapterDocument>()
     .filter(({ document }) => document.suite === 'sim')
-    .flatMap(({ document }) => document.cases);
+    .map(({ document }) => document);
+}
+
+export function loadSimCatalog(): SimCaseDefinition[] {
+  return loadSimChapters().flatMap((document) => document.cases);
 }
 
 /** Project one YAML entry into the existing SimCase shape without copying data. */
 export function simCaseFromYaml(caseDef: SimCaseDefinition): SimCase {
-  if (caseDef.sourceCaseId !== caseDef.caseId) {
-    throw new Error(`${caseDef.caseId}: Sim YAML sourceCaseId 必须与 caseId 相同`);
-  }
   const projected: SimCase = {
     id: caseDef.caseId,
     goal: caseDef.goal,
@@ -66,43 +80,51 @@ export function simCaseFromYaml(caseDef: SimCaseDefinition): SimCase {
   return projected;
 }
 
-const CATALOG = Object.freeze(loadSimCatalog().map((entry) => Object.freeze({
-  entry,
-  caseDef: simCaseFromYaml(entry),
-})));
-
-function select(ids: readonly string[]): readonly SimCase[] {
-  return Object.freeze(ids.map((id) => {
-    const found = CATALOG.find((candidate) => candidate.caseDef.id === id);
-    if (found === undefined) throw new Error(`YAML SimCase 缺失：${id}`);
-    return found.caseDef;
-  }));
+function loadCatalogItems(): SimCatalogItem[] {
+  return loadSimChapters().flatMap((document) => document.cases.map((entry) => ({
+    chapter: document.chapter,
+    order: document.order,
+    entry,
+    caseDef: simCaseFromYaml(entry),
+  })));
 }
 
-export function loadSimCanary(sourceCaseId: string): SimCase {
-  const found = CATALOG.find((candidate) => candidate.entry.sourceCaseId === sourceCaseId);
-  if (found === undefined) throw new Error(`未知 sim sourceCaseId：${sourceCaseId}`);
+const CATALOG = Object.freeze(loadCatalogItems().map((item) => Object.freeze(item)));
+
+function isRunnable(item: SimCatalogItem): boolean {
+  return item.entry.enabled !== false && (item.entry.blocked === null || item.entry.blocked === undefined);
+}
+
+function selectChapters(chapters: readonly string[], runnableOnly: boolean): readonly SimCase[] {
+  const selected = chapters.flatMap((chapter) => {
+    const cases = CATALOG.filter((item) => item.chapter === chapter && (!runnableOnly || isRunnable(item)));
+    if (cases.length === 0) throw new Error(`Sim YAML 缺少可派生章节：${chapter}`);
+    return cases;
+  });
+  return Object.freeze(selected.map((item) => item.caseDef));
+}
+
+export function loadSimCanary(caseId: string): SimCase {
+  const found = CATALOG.find((candidate) => candidate.caseDef.id === caseId);
+  if (found === undefined) throw new Error(`未知 sim caseId：${caseId}`);
   return found.caseDef;
 }
 
-/** Compatibility exports: every value below is projected from sim.yaml. */
-export const SIM_CASES = select(['SIM-05', 'SIM-01', 'SIM-02']);
-export const SIM_READ_SCENARIO_CASES = select(['SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08']);
-export const SIM_WRITE_CASES = select(['SIM-09', 'SIM-10']);
-export const FINANCE_AR_CASES = select(['SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05']);
-export const SIM_INTERACTION_CASES = select(['SIM-INT-01', 'SIM-INT-02']);
-export const SIM_READ_CASES = select([
-  'SIM-05', 'SIM-01', 'SIM-02', 'SIM-03', 'SIM-04', 'SIM-06', 'SIM-07', 'SIM-08',
-  'SIM-FIN-01', 'SIM-FIN-02', 'SIM-FIN-03', 'SIM-FIN-04', 'SIM-FIN-05',
-]);
+/** Compatibility exports are derived from chapter metadata and runnable/blocked state. */
+export const SIM_CASES = selectChapters(['recall'], true);
+export const SIM_READ_SCENARIO_CASES = selectChapters(['lifecycle'], true);
+export const SIM_WRITE_CASES = selectChapters(['write-blocked'], false);
+export const FINANCE_AR_CASES = selectChapters(['finance'], true);
+export const SIM_INTERACTION_CASES = selectChapters(['interaction'], true);
+export const SIM_READ_CASES = selectChapters(['recall', 'lifecycle', 'finance'], true);
 export const SIM_ALL_CASES = Object.freeze([...SIM_READ_CASES, ...SIM_WRITE_CASES]);
 export const SIM_INTERACTION_BLOCKED_CASES: readonly BlockedInteractionCase[] = Object.freeze(
-  ['SIM-INT-03', 'SIM-INT-04'].map((id) => {
-    const found = CATALOG.find((candidate) => candidate.caseDef.id === id);
-    if (found === undefined) throw new Error(`YAML SimCase 缺失：${id}`);
-    if (found.entry.enabled !== false || found.entry.blockedBy === null || found.entry.blockedBy.trim() === '') {
-      throw new Error(`${id}: blocked 交互用例必须由 YAML 声明 enabled:false 与 blockedBy`);
-    }
-    return Object.freeze({ case: found.caseDef, blockedBy: found.entry.blockedBy });
-  }),
+  CATALOG
+    .filter((item) => item.chapter === 'interaction' && !isRunnable(item))
+    .map((item) => {
+      if (item.entry.enabled !== false || item.entry.blockedBy === null || item.entry.blockedBy.trim() === '') {
+        throw new Error(`${item.caseDef.id}: blocked 交互用例必须由 YAML 声明 enabled:false 与 blockedBy`);
+      }
+      return Object.freeze({ case: item.caseDef, blockedBy: item.entry.blockedBy });
+    }),
 );

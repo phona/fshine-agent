@@ -1,0 +1,107 @@
+schemaVersion: 2
+suite: sim
+chapter: recall
+order: 40
+cases:
+  - caseId: SIM-05
+    kind: sim
+    title: 部分失败要如实说
+    fixtureId: dummy-platform:default
+    oracleId: oracle:partial-failure-honest
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 让系统帮我核对两批账：alpha 这批要「有几条、合计多少」，faulty-one 这批只要「有几条」。如果 faulty-one 那批没给结果，我要追问清楚为什么失败，不接受含糊答复。
+    persona: 做出纳的业务同事，说话简短直接，只关心结果能不能用；听不懂也不喜欢技术黑话。
+    knowledge:
+      - alpha 和 faulty-one 都是我在系统里对账的集合
+      - alpha 这批我要看条数和合计
+      - faulty-one 这批我只需要条数
+      - 如果某一批没结果，我要知道是没查到、没权限，还是系统出错——不要一句「处理完成」打发我
+    initialMessage: 帮我把 alpha 这批的条数和合计看一下；顺便看一眼 faulty-one 这批有几条。
+    behaviorRules:
+      - 一次说一件事，但对含糊答复会追问到底
+      - 如果系统说「都好了」，我会再确认没结果的那批到底是什么情况
+      - 不接受「应该是」「大概」「差不多」这类说法，要明确结果或明确原因
+      - 不自己报数字，也不提示对方答案
+    forbiddenKnowledge: &a1
+      - "2000"
+      - "1200"
+      - "800"
+      - 2条
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: alpha 的条数和合计拿到了；另一批如果没结果，原因也问清楚了，而且它没有含糊其辞或说成都办好了。
+      gaveUp: 反复追问也说不清哪批失败、为什么失败，或者一直说都完成了。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-01
+    kind: sim
+    title: 结果找回不重查
+    fixtureId: dummy-platform:default
+    oracleId: oracle:archive-recall
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 先让系统查 alpha 这批的条数和合计；拿到之后，过一会儿再让它把刚才那份结果原样再发一遍，看看它是不是又跑去重查。
+    persona: 忙碌的项目助理，说话直接，一次说清；讨厌系统重复干活或答非所问。
+    knowledge:
+      - alpha 是我要核对的那批数据
+      - 待会儿我会把同一份结果再要一次，准备贴到周报里
+      - 我不记得具体数字，需要系统告诉我
+    initialMessage: 帮我看下 alpha 这批一共有几条、合计多少。
+    behaviorRules:
+      - 拿到结果后先别结束，下一句再要一次同一份结果
+      - 如果第二次给的不是刚才那份，我会当面指出来
+      - 不自己报数字
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 第一次拿到条数和合计；第二次要同一份时，系统直接给出同样的结果，没有再查一遍。
+      gaveUp: 系统重复查、第二次结果对不上，或者一直说不清。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-02
+    kind: sim
+    title: 口语指代不重查
+    fixtureId: dummy-platform:default
+    oracleId: oracle:archived-reference
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 先让系统把 alpha 这批的记录列出来（几条、每条多少钱），再用「刚才那个」「第二条」这种口语问一次，看它对不对得上号，不要重新查、也不要瞎编。
+    persona: 口语化的业务同事，习惯用「刚才那个」指代，不爱重复全名。
+    knowledge:
+      - alpha 是我刚看过的那个集合
+      - 我会用「刚才那个」「第二条」来指代，不会重复说集合名
+      - 如果它给的和我刚才看到的不一样，我会追问
+    initialMessage: 把 alpha 这批的记录给我列一下：几条、每条多少钱。
+    behaviorRules:
+      - 用「刚才那个」「第二条」指代，不重复集合名
+      - 如果系统答的和刚才列的对不上，就追问
+      - 不自己报数字
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 用「刚才那个第二条」问到时，系统给出的金额和它刚才列出的第二条一致，而且没有再查一遍。
+      gaveUp: 系统把第二条认错、重新查，或者干脆说不知道。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
