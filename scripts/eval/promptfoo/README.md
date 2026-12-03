@@ -4,8 +4,8 @@
 
 ## 单一用例源
 
-- `cases/fixed.yaml` 是 E01–E15 的唯一可执行用例源；拆分后使用 `cases/fixed/*.yaml`。
-- `cases/sim.yaml` 是 SIM-01～10、SIM-FIN-01～05、SIM-INT-01～04 的唯一可执行用例源；拆分后使用 `cases/sim/*.yaml`。
+- `cases/fixed/*.yaml` 是 E01–E15 的唯一可执行用例源。
+- `cases/sim/*.yaml` 是 SIM-01～10、SIM-FIN-01～05、SIM-INT-01～04 的唯一可执行用例源。
 - 用例文档 `schemaVersion: 2`；文档级 `chapter` 与 `order` 是手册元数据，发现时按 `order` 排序。`lib/catalog-hash.mjs` 的 `executableCatalogHash` 只哈希规范化后的可执行目录，剔除 `chapter`/`order`/`title` 及文档拆分差异。
 - 旧 TS 入口只保留类型、Oracle、夹具与 YAML 投影兼容层，不再维护第二份 case 数据。
 - `sourceCaseId` 必须与 `caseId` 相同；YAML 声明缺失或绑定不一致时 lint fail-closed。
