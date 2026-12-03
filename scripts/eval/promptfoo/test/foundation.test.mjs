@@ -19,6 +19,7 @@ import { loadSimCatalog } from '../runner/sim-cases.ts';
 import { buildSimulatorPrompt, findPromptLeaks } from '../../sim/simulator.ts';
 import { normalizeForMatch } from '../../sim/contamination.ts';
 import { SIM_BLOCKED_CASES, SIM_RUNNABLE_CASES } from '../../sim/cases/index.ts';
+import { SAMPLE_HARD_CAP } from '../../sim/selection.ts';
 import { resolveFixtureDeclaration } from '../../sim/cases/fixtures.ts';
 import { buildProviderRequest, trialFromContext } from '../provider/fshine-provider.mjs';
 import fshineCaseAssertion from '../assertions/fshine-case.mjs';
@@ -27,6 +28,14 @@ import { buildCompatibilitySummary } from '../reports/compatibility-summary.ts';
 
 function clone(value) {
   return structuredClone(value);
+}
+
+function enabledSimCases(catalog = loadCaseCatalog()) {
+  return catalog.cases.filter((entry) => entry.kind === 'sim' && entry.enabled === true && entry.blocked == null);
+}
+
+function simSampleCount(cases, trials = null) {
+  return cases.reduce((sum, entry) => sum + (trials ?? entry.trials), 0);
 }
 
 async function withModelProbe(callback) {
@@ -492,33 +501,64 @@ test('Sim selection excludes disabled and blocked cases before planning', async 
   const { parseArgs, selectCases } = await import('../run.mjs');
   const catalog = loadCaseCatalog();
   const selected = selectCases(catalog, parseArgs(['--suite', 'sim']));
-  const enabled = catalog.cases.filter((entry) => entry.kind === 'sim' && entry.enabled === true);
+  const enabled = enabledSimCases(catalog);
   assert.deepEqual(selected.map((entry) => entry.caseId), enabled.map((entry) => entry.caseId));
   assert.equal(selected.some((entry) => entry.enabled === false || entry.blocked != null), false);
-  assert.equal(selected.reduce((sum, entry) => sum + entry.trials, 0), 45);
+  assert.equal(simSampleCount(selected), simSampleCount(enabled));
+});
+
+test('Sim selection counts follow an enabled case added in memory', async () => {
+  const { parseArgs, selectCases } = await import('../run.mjs');
+  const catalog = loadCaseCatalog();
+  const args = parseArgs(['--suite', 'sim']);
+  const before = selectCases(catalog, args);
+  const source = catalog.cases.find((entry) => entry.kind === 'sim' && entry.enabled === true && entry.blocked == null);
+  assert.ok(source, 'Sim YAML catalog must contain an enabled case to clone');
+  const added = { ...clone(source), caseId: 'SIM-FUTURE-01', sourceCaseId: 'SIM-FUTURE-01' };
+  catalog.cases.push(added);
+
+  const after = selectCases(catalog, args);
+  assert.equal(after.length, before.length + 1);
+  assert.equal(simSampleCount(after), simSampleCount(before) + added.trials);
+  assert.deepEqual(after.filter((entry) => entry.caseId === added.caseId).map((entry) => entry.caseId), [added.caseId]);
+});
+
+test('Sim smoke selection plans exactly three one-trial samples', async () => {
+  const { loadSelection, parseArgs } = await import('../run.mjs');
+  const selection = await loadSelection(parseArgs([
+    '--suite', 'sim', '--case', 'SIM-FIN-05,SIM-INT-01,SIM-INT-02', '--trials', '1',
+  ]));
+  assert.deepEqual(selection.selected.map((entry) => entry.caseId), ['SIM-FIN-05', 'SIM-INT-01', 'SIM-INT-02']);
+  assert.equal(simSampleCount(selection.selected, 1), 3);
 });
 
 test('Sim selection applies the shared 12-sample hard cap before execution but not for --list', async () => {
-  const { loadSelection, parseArgs } = await import('../run.mjs');
+  const { loadSelection, parseArgs, selectCases } = await import('../run.mjs');
+  const catalog = loadCaseCatalog();
+  const defaultSamples = simSampleCount(enabledSimCases(catalog));
   await assert.rejects(
     loadSelection(parseArgs(['--suite', 'sim'])),
-    /样本数 45 超过预注册硬停 12/,
+    new RegExp(`样本数 ${defaultSamples} 超过预注册硬停 ${SAMPLE_HARD_CAP}`),
   );
 
   const one = await loadSelection(parseArgs(['--suite', 'sim', '--case', 'SIM-FIN-05', '--trials', '1']));
   assert.deepEqual(one.selected.map((entry) => entry.caseId), ['SIM-FIN-05']);
+  const pairArgs = parseArgs(['--suite', 'sim', '--case', 'SIM-05,SIM-01', '--trials', '7']);
+  const pairSamples = simSampleCount(selectCases(catalog, pairArgs), pairArgs.trials);
   await assert.rejects(
-    loadSelection(parseArgs(['--suite', 'sim', '--case', 'SIM-05,SIM-01', '--trials', '7'])),
-    /样本数 14 超过预注册硬停 12/,
+    loadSelection(pairArgs),
+    new RegExp(`样本数 ${pairSamples} 超过预注册硬停 ${SAMPLE_HARD_CAP}`),
   );
 
   const listed = await loadSelection(parseArgs(['--suite', 'sim', '--list']));
-  assert.equal(listed.selected.length, 15);
-  assert.equal(listed.selected.reduce((sum, entry) => sum + entry.trials, 0), 45);
+  const enabled = enabledSimCases(catalog);
+  assert.equal(listed.selected.length, enabled.length);
+  assert.equal(simSampleCount(listed.selected), simSampleCount(enabled));
   assert.deepEqual(listed.blockedCaseIds, SIM_BLOCKED_CASES.map((entry) => entry.id));
 });
 
-test('Sim CLI rejects the default 45-sample plan before any model request', async () => {
+test('Sim CLI rejects the default Sim plan before any model request', async () => {
+  const expectedSamples = simSampleCount(enabledSimCases());
   await withModelProbe(async (baseUrl, requestCount) => {
     mkdirSync(path.join(REPO_ROOT, '.runtime'), { recursive: true });
     const root = mkdtempSync(path.join(REPO_ROOT, '.runtime', 'promptfoo-sim-cap-'));
@@ -538,7 +578,8 @@ test('Sim CLI rejects the default 45-sample plan before any model request', asyn
         },
       });
       assert.equal(result.code, 2, result.stderr);
-      assert.match(result.stderr, /样本数 45 超过预注册硬停 12/);
+      assert.match(result.stderr, new RegExp(`样本数 ${expectedSamples} 超过预注册硬停 ${SAMPLE_HARD_CAP}`));
+      assert.match(result.stderr, /npm run eval:sim:smoke/);
       assert.equal(requestCount(), 0);
       assert.equal(existsSync(outDir), false, 'hard cap must stop before creating a run directory');
     } finally {
