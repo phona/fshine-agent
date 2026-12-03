@@ -18,6 +18,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
 export const REPO_ROOT = path.resolve(__dirname, '..');
@@ -89,6 +90,17 @@ export function checkRef(root: string, ref: string): RefCheck {
   if (frag === '') {
     // 文件级引用（真模型用例定义文件等）：只验文件存在。
     return { ok: true, rel };
+  }
+  if (/\.ya?ml$/i.test(rel)) {
+    let document: { cases?: Array<{ caseId?: unknown }> } | null;
+    try {
+      document = parseYaml(readFileSync(abs, 'utf8')) as { cases?: Array<{ caseId?: unknown }> } | null;
+    } catch (error) {
+      return { ok: false, error: `无法解析引用 YAML ${rel}：${error instanceof Error ? error.message : String(error)}` };
+    }
+    const hits = Array.isArray(document?.cases) ? document.cases.filter((entry) => entry?.caseId === frag) : [];
+    if (hits.length !== 1) return { ok: false, error: `YAML ${rel} 中 caseId「${frag}」命中 ${hits.length} 次，必须恰好一次` };
+    return { ok: true, rel, title: frag };
   }
   const titles = extractTitles(readFileSync(abs, 'utf8'));
   const hits = titles.filter((t) => t.includes(frag));
@@ -219,6 +231,14 @@ describe('coverage-matrix 守卫', () => {
   });
 
   describe('反向自检（证明守卫真的会红）', () => {
+    it('YAML 文件引用按 caseId 精确定位，缺 id 判红', () => {
+      const rel = 'scripts/eval/promptfoo/cases/fixed.yaml';
+      expect(checkRef(REPO_ROOT, `${rel}:E01`)).toEqual({ ok: true, rel, title: 'E01' });
+      const missing = checkRef(REPO_ROOT, `${rel}:NO-SUCH-CASE`);
+      expect(missing.ok).toBe(false);
+      expect((missing as { error: string }).error).toContain('命中 0 次');
+    });
+
     it('故意构造一条不存在的引用 → checkRef 返回 error', () => {
       const missingTitle = checkRef(REPO_ROOT, 'scripts/tasks.test.ts:这个标题绝对不存在_xyz_20261119');
       expect(missingTitle.ok).toBe(false);
