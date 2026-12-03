@@ -62,8 +62,8 @@ npm run eval:user -- --suite scripts/eval/exploration/e05-adjacent --trials 1
 CI 工作流分工（全样本保留、不筛绿）：
 
 - `.github/workflows/eval-real.yml` 是 **E01–E15 × 1 的单轮信息面**（`--suite fixed --trials 1`）。独立 `eval-gate.mjs` 仍按 15 例 × 1 校验并生成完整 PR 评论/30 天 artifact，但 gate 设为 `continue-on-error: true`（advisory）；单轮模型波动导致的 FAIL/INCONCLUSIVE 不把 job 变红。
-- `.github/workflows/eval-nightly.yml` 是 **E01–E15 × 3 的硬门**（`--suite fixed --trials 3`）。独立 gate 保持硬门，45 个样本缺失、未决或判负均使 job 失败。
-- 两条工作流的轮数/门级接线由 `scripts/eval/promptfoo-ci-guard.test.ts` 守卫，反向绊线防止 eval-real 被改回三轮硬门或 nightly 被削成单轮/advisory。
+- `.github/workflows/eval-nightly.yml` 是 **E01–E15 × 3 的严格硬门**（`--suite fixed --trials 3`）。独立 gate 保持硬门，使用 `--min-rate 1.0`：45 个样本必须全部 PASS，任一 FAIL/BLOCKED/assertion 失败即红；INCONCLUSIVE/error/坏形状仍以 exit 2 失败。
+- 两条工作流的轮数/门级接线由 `scripts/eval/promptfoo-ci-guard.test.ts` 守卫，反向绊线防止 eval-real 被改回三轮硬门或 nightly 被削成单轮/advisory/50% 通过率；`scripts/eval/eval-gate.test.ts` 另钉三轮中一次 FAIL/BLOCKED 必须 exit 1、INCONCLUSIVE 必须 exit 2。
 
 Sim 执行复用 `scripts/eval/sim/selection.ts` 的 `SAMPLE_HARD_CAP=12`：先排除 `enabled:false` / `blocked` 用例，再按所选用例的 YAML trials（或 `--trials` / `--trial` 覆盖）在发模型请求前硬停。当前 enabled 池按 YAML trials 合计超过 12，因此无参 `npm run eval:sim` 会在发请求前以退出码 `2` 拒绝，并提示 `npm run eval:sim:smoke`；该冒烟固定选择 SIM-FIN-05、SIM-INT-01、SIM-INT-02，各 1 trial，共 3 样本。其他运行需显式选择不超过 12 个样本。`--list` 不执行模型请求，也不受执行硬停影响，只返回可跑用例与单独的 `blockedCaseIds`。
 
