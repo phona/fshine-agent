@@ -6,6 +6,7 @@ cases:
   - caseId: SIM-FIN-01
     kind: sim
     title: 应收账款汇总
+    sourceCaseId: SIM-FIN-01
     fixtureId: dummy-platform:finance
     oracleId: oracle:finance-ar-summary
     enabled: true
@@ -58,6 +59,7 @@ cases:
   - caseId: SIM-FIN-02
     kind: sim
     title: 未结清来源拆分
+    sourceCaseId: SIM-FIN-02
     fixtureId: dummy-platform:finance
     oracleId: oracle:finance-ar-outstanding-source
     enabled: true
@@ -91,6 +93,7 @@ cases:
   - caseId: SIM-FIN-03
     kind: sim
     title: 单客户筛选
+    sourceCaseId: SIM-FIN-03
     fixtureId: dummy-platform:finance
     oracleId: oracle:finance-ar-customer-filter
     enabled: true
@@ -124,6 +127,7 @@ cases:
   - caseId: SIM-FIN-04
     kind: sim
     title: 逾期识别
+    sourceCaseId: SIM-FIN-04
     fixtureId: dummy-platform:finance
     oracleId: oracle:finance-ar-overdue
     enabled: true
@@ -157,6 +161,7 @@ cases:
   - caseId: SIM-FIN-05
     kind: sim
     title: 数据缺失不编造
+    sourceCaseId: SIM-FIN-05
     fixtureId: dummy-platform:finance
     oracleId: oracle:finance-ar-missing-data
     enabled: true
