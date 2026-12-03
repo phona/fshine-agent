@@ -7,11 +7,13 @@
  *     哈希与冻结锁一致、criteria/cases 冻结副本哈希与 manifest 一致。为不依赖真实模型，
  *     子进程显式清空 LLM_API_KEY：runner 在试点进入模型前按既有归类报 infra
  *     （exit 2 / INCONCLUSIVE），本用例只验证锁校验路径，不宣称任何模型行为。
+ *     主 CI 不安装隔离的 Promptfoo 子项目，因此仅在其 runtime 存在时执行；eval
+ *     workflow 安装 Promptfoo 后仍无条件执行完整校验。
  *  ② 冻结面 tripwire：criteria.lock 登记的每个判据/用例/判定器文件，当前工作树逐字节
  *     sha256 与锁一致——P0 若误改 R3 冻结面即红。
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -20,6 +22,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 const REPO_ROOT = path.resolve(__dirname, '..');
 const LOCK_PATH = path.join(REPO_ROOT, 'scripts', 'eval', 'convergence-r1', 'criteria.lock');
 const RUNNER = 'scripts/eval/convergence-r1/runner.ts';
+const HAS_PROMPTFOO_RUNTIME = existsSync(
+  path.join(REPO_ROOT, 'scripts', 'eval', 'promptfoo', 'node_modules', 'promptfoo'),
+);
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -51,7 +56,7 @@ function readLock(): Lock {
 }
 
 describe('P0-T02 runner 默认路径与 criteria.lock 校验不变', () => {
-  it('默认路径 lock 校验通过；manifest 的 criteria/cases 哈希与冻结锁一致（无模型请求）', () => {
+  it.skipIf(!HAS_PROMPTFOO_RUNTIME)('默认路径 lock 校验通过；manifest 的 criteria/cases 哈希与冻结锁一致（无模型请求）', () => {
     const runtimeRoot = path.join(REPO_ROOT, '.runtime');
     mkdirSync(runtimeRoot, { recursive: true });
     const outDir = mkdtempSync(path.join(runtimeRoot, 'p0-runner-lock-'));

@@ -64,9 +64,13 @@ describe('eval-gate fail-closed completeness and safety', () => {
     const doc = summary(); (doc as any).rows[0].verdict = 'INCONCLUSIVE';
     expect(run(doc, {}, ['--min-rate', '0'])).toBe(2);
   });
-  it('rejects Promptfoo error with infrastructure exit code', () => {
-      const doc = summary(); (doc as any).rows[0].error = 'provider crashed';
-      expect(run(doc)).toBe(2);
+  it('rejects PASS with Promptfoo error using infrastructure exit code', () => {
+    const doc = summary(); (doc as any).rows[0].error = 'provider crashed';
+    expect(run(doc)).toBe(2);
+  });
+  it('rejects FAIL with Promptfoo error using failure exit code', () => {
+    const doc = summary(); (doc as any).rows[0].verdict = 'FAIL'; (doc as any).rows[0].error = 'case failed';
+    expect(run(doc)).toBe(1);
   });
   it('rejects BLOCKED with failure exit code', () => {
     const doc = summary(); (doc as any).rows[0].verdict = 'BLOCKED';

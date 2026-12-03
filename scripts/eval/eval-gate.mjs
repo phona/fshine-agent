@@ -4,7 +4,8 @@
  * Promptfoo compatibility-summary 只是结果读取格式，本脚本不重算 Oracle。
  *
  * ① 完整性：独立预期 case/trial 集合；缺例、多例、缺/重 trial 一律拒绝。
- * ② 硬失败：FAIL_PHANTOM_SUCCESS 不得被通过率抵消；INCONCLUSIVE/error/坏形状 = exit 2。
+ * ② 硬失败：FAIL_PHANTOM_SUCCESS 不得被通过率抵消；INCONCLUSIVE/PASS+error/坏形状 = exit 2。
+ *    FAIL/BLOCKED+error 仍按业务失败处理，不冒充基础设施故障。
  * ③ 每例通过率 >= minRate（CI 显式传入）。
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -93,7 +94,7 @@ for (const caseId of cases) {
     if (entry === null || typeof entry !== 'object' || !['PASS', 'FAIL', 'INCONCLUSIVE', 'BLOCKED'].includes(entry.verdict)) {
       console.error(`${caseId}/${trial} verdict 非法`); process.exit(2);
     }
-    if (entry.verdict === 'INCONCLUSIVE' || entry.error != null) inconclusive = true;
+    if (entry.verdict === 'INCONCLUSIVE' || (entry.verdict === 'PASS' && entry.error != null)) inconclusive = true;
     if (entry.verdict === 'PASS' && entry.success === false) assertionFailure = true;
     // 原 fixed runner 的 summary 保留 failureCodes；Promptfoo 轨从保留的 preserved
     // summary 读取，不复制失败码表、不根据回复文本重新判负。

@@ -17,10 +17,12 @@ export function checkEvalWorkflow(file: 'eval-real.yml' | 'eval-nightly.yml', te
   const installRoot = commands.indexOf('npm ci');
   const installEval = commands.indexOf('npm --prefix scripts/eval/promptfoo ci');
   if (installRoot < 0 || installEval !== installRoot + 1) errors.push('Promptfoo install must follow root npm ci');
+  const lockTest = commands.indexOf('npx vitest run scripts/p0-runner-lock.test.ts --project unit');
   const lint = commands.indexOf('npm --prefix scripts/eval/promptfoo run lint');
   const test = commands.indexOf('npm --prefix scripts/eval/promptfoo test');
   const runIndex = commands.findIndex((command) => command.includes('run eval --'));
   const run = runIndex < 0 ? undefined : commands[runIndex];
+  if (lockTest <= installEval || lockTest >= runIndex) errors.push('p0-runner-lock tests must run after Promptfoo install and before model eval');
   if (lint <= installEval || test <= lint || runIndex <= test) errors.push('Promptfoo lint and deterministic tests must run before model eval');
   if (run === undefined || !run.includes('--suite fixed') || run.includes('--case ') || !run.includes('--trials 3')) {
     errors.push('must run full fixed suite at 3 trials without case filtering');
@@ -92,11 +94,12 @@ describe('Promptfoo CI / eval boundary', () => {
     expect(checkEvalWorkflow(file, read(`.github/workflows/${file}`))).toEqual([]);
   });
 
-  it('reverse tripwire: filtering, missing install, short retention and narrowed gate all turn red', () => {
+  it('reverse tripwire: filtering, missing install, missing lock tests, short retention and narrowed gate all turn red', () => {
     const good = read('.github/workflows/eval-real.yml');
     expect(checkEvalWorkflow('eval-real.yml', good)).toEqual([]);
     const mutations = [
       good.replace('npm --prefix scripts/eval/promptfoo ci', 'echo skipped'),
+      good.replace('npx vitest run scripts/p0-runner-lock.test.ts --project unit', 'echo skipped'),
       good.replace('npm --prefix scripts/eval/promptfoo run lint', 'echo skipped'),
       good.replace('npm --prefix scripts/eval/promptfoo test', 'echo skipped'),
       good.replace('--suite fixed', '--suite fixed --case E01'),

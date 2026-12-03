@@ -30,6 +30,8 @@ jobs:
         run: npm ci
       - name: Install isolated Promptfoo eval dependencies
         run: npm --prefix scripts/eval/promptfoo ci
+      - name: Verify runner lock and manifest without model calls
+        run: npx vitest run scripts/p0-runner-lock.test.ts --project unit
       - name: Lint Promptfoo case catalog
         run: npm --prefix scripts/eval/promptfoo run lint
       - name: Run Promptfoo deterministic integration tests
