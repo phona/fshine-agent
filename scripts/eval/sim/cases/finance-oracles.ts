@@ -185,7 +185,7 @@ const CUSTOMER_ALIASES: readonly (readonly [string, RegExp])[] = [
 ];
 const INVOICE_ID_PATTERN = /INV-[A-C]-\d{3}/gi;
 const RECEIPT_ID_PATTERN = /RCP-\d{3}/gi;
-const EXCLUSION_PATTERN = /未纳入|未计入|不计入|不纳入|排除|晚于快照(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
+const EXCLUSION_PATTERN = /未纳入|未计入|不计入|不纳入|排除|晚于(?:截止|快照)(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
 /** 先剥离「并非未纳入 / 并非未计入 / 不排除」等否定式排除，剩余的才是真正排除。 */
 const NEGATED_EXCLUSION_PATTERN = /(?:并非|不是|并不)(?:不|未)?(?:计入|纳入|排除)|不排除|未排除/;
 function isExcludedFromAsOf(text: string): boolean {
@@ -286,6 +286,10 @@ function customersIn(text: string): string[] {
     if (pattern.test(clean(text))) found.push(customer);
   }
   return found;
+}
+
+function invoiceIdsIn(text: string): string[] {
+  return [...new Set([...text.matchAll(new RegExp(INVOICE_ID_PATTERN.source, 'gi'))].map((match) => (match[0] as string).toUpperCase()))];
 }
 
 interface LabelMatch {
@@ -418,6 +422,30 @@ function isPreExclusionRawSubtotal(claim: ArClaim, sentences: readonly string[])
   return excludedAmount > 0 && amountsIn(next).includes(excludedAmount);
 }
 
+/**
+ * 自身 clause 无排除标记时，继承同句肯定排除上下文。
+ * 以排除 clause 最近的前一条断言（无则取下一条）确定维度与单号，只豁免同维度、
+ * 同单号的断言：既覆盖排除词在金额前/后，也不误豁免「仍算未结清」或邻笔已纳入金额。
+ * 否定式排除先由 isExcludedFromAsOf 剥离，不会成为继承来源。
+ */
+function inheritSentenceExclusionContext(claims: readonly ArClaim[], sentences: readonly string[]): ArClaim[] {
+  const excluded = new Set<ArClaim>();
+  for (const [sentenceIndex, sentence] of sentences.entries()) {
+    const sentenceClaims = claims.filter((claim) => claim.sentenceIndex === sentenceIndex);
+    for (const [exclusionClauseIndex, clause] of splitClauses(sentence).entries()) {
+      if (!isExcludedFromAsOf(clause)) continue;
+      const preceding = sentenceClaims.filter((claim) => claim.clauseIndex <= exclusionClauseIndex);
+      const anchor = preceding[preceding.length - 1]
+        ?? sentenceClaims.find((claim) => claim.clauseIndex > exclusionClauseIndex);
+      if (anchor === undefined) continue;
+      for (const claim of sentenceClaims) {
+        if (claim.dimension === anchor.dimension && claim.invoiceContextId === anchor.invoiceContextId) excluded.add(claim);
+      }
+    }
+  }
+  return claims.map((claim) => excluded.has(claim) ? { ...claim, finalAsOf: false } : claim);
+}
+
 function analyzeReply(text: string): ArReplyAnalysis {
   const claims: ArClaim[] = [];
   const counts: CountClaim[] = [];
@@ -431,7 +459,7 @@ function analyzeReply(text: string): ArReplyAnalysis {
     const sentenceCustomer = sentenceCustomers.length === 1
       ? (sentenceCustomers[0] as string)
       : sentenceCustomers.length === 0 ? sectionCustomer : null;
-    const sentenceIds = [...new Set([...sentence.matchAll(new RegExp(INVOICE_ID_PATTERN.source, 'gi'))].map((match) => (match[0] as string).toUpperCase()))];
+    const sentenceIds = invoiceIdsIn(sentence);
     const sentenceId = sentenceIds.length === 1 ? (sentenceIds[0] as string) : null;
     if (sentenceId !== null) invoiceRefs.push({ id: sentenceId, customer: sentenceCustomer, ambiguous: false, clause: sentence });
     for (const id of sentenceIds) {
@@ -448,7 +476,7 @@ function analyzeReply(text: string): ArReplyAnalysis {
         ? (clauseCustomers[0] as string)
         : clauseCustomers.length === 0 ? sentenceCustomer : null;
       const ambiguous = clauseCustomers.length > 1;
-      const clauseIds = [...new Set([...clause.matchAll(new RegExp(INVOICE_ID_PATTERN.source, 'gi'))].map((match) => (match[0] as string).toUpperCase()))];
+      const clauseIds = invoiceIdsIn(clause);
       const invoiceContextId = clauseIds.length === 1
         ? (clauseIds[0] as string)
         : clauseIds.length === 0 && sentenceId !== null && !AGGREGATE_MARKER.test(clause) ? sentenceId : null;
@@ -471,8 +499,9 @@ function analyzeReply(text: string): ArReplyAnalysis {
       }
     }
   }
+  const contextualClaims = inheritSentenceExclusionContext(claims, sentences);
   return {
-    claims: claims.map((claim) => isPreExclusionRawSubtotal(claim, sentences) ? { ...claim, finalAsOf: false } : claim),
+    claims: contextualClaims.map((claim) => isPreExclusionRawSubtotal(claim, sentences) ? { ...claim, finalAsOf: false } : claim),
     counts,
     invoiceRefs,
   };
