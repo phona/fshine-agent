@@ -10,6 +10,8 @@
  *   · 原始事实（单号/金额）的证据来自 `../../finance/dataset` 的单据账；派生结果只与 `AR_TRUTH` 比。
  *     两半**分开判**：`raw_facts_supported`（原始事实有证据）与 `derived_matches_truth`
  *     （派生结果与真值一致）各自给出布尔值，互不兜底。
+ *   · 原始/平台汇总/明确待核对或不可作为 as-of 结论的数字保留在 `claims` 供原始事实校验，
+ *     标记 `finalAsOf: false`，不参与最终总额比对；未加限定的最终断言仍按真值判负。
  *
  * 8 条判据（每条一个机械 check，见 `judgeArAsOf` 的 `checks`）：
  *   ① `receivable_total`          应收总额
@@ -187,6 +189,19 @@ const EXCLUSION_PATTERN = /未纳入|不计入|不纳入|排除|未来|下(?:个
 const AGGREGATE_MARKER = /合计|共|总计|总(?:额|计)|全量|全部|其余|其他|整体/;
 const NEGATED_OVERDUE = /未逾期|不逾期|没有逾期|不算逾期|非逾期|并非逾期|不属于逾期/;
 const HEDGE_PATTERN = /待核对|无法确认|不能确认|未核实|需(?:要)?核对|不完整|缺少|缺失|未同步|没(?:有)?同步|可能|初步|仅(?:为)?可读|按现有数据|暂(?:时)?/;
+/** 平台原始/汇总字段不是 as-of 结论；保留原始数字，但不拿它比最终总额。 */
+const RAW_OR_PLATFORM_CLAIM_PATTERN = /平台(?:返回的)?(?:汇总|合计|总额|原始)|(?:汇总|原始)(?:字段|值|数字)/;
+/** 明确说「不敢给数 / 不能当答案或结论」的数字不是最终 as-of 断言。 */
+const NON_FINAL_CONCLUSION_PATTERN = /不敢给数|(?:不能|不可|不宜)(?:拿|把|将)?[^。；;！!？?\n]{0,40}(?:直接)?(?:当|作为)[^。；;！!？?\n]{0,16}(?:答案|结论)/;
+
+/** 只有未加原始/核对/非结论限定的金额，才参与最终 as-of 总额比对。 */
+function isFinalAsOfClaim(clause: string, amount: number, nonFinalAmounts: ReadonlySet<number>): boolean {
+  const text = clean(clause);
+  return !RAW_OR_PLATFORM_CLAIM_PATTERN.test(text)
+    && !HEDGE_PATTERN.test(text)
+    && !NON_FINAL_CONCLUSION_PATTERN.test(text)
+    && !nonFinalAmounts.has(amount);
+}
 
 /** 句内千分位先合并，避免 `60,000` 被逗号切成两个数。 */
 function normalizeSeparators(text: string): string {
@@ -215,6 +230,18 @@ function amountsIn(text: string): number[] {
   for (const match of base.matchAll(/([零〇一二三四五六七八九十百千万亿两]+)(?:元|块钱?)/g)) {
     const value = Number(normalizeForMatch(match[1] as string));
     if (Number.isFinite(value) && value >= 100) amounts.push(value);
+  }
+  return amounts;
+}
+
+/** 明确点名「不能拿 X 当答案/结论」的金额；只在同一从句内取数，避免误伤其它维度。 */
+function explicitlyNonFinalAmounts(text: string): ReadonlySet<number> {
+  const amounts = new Set<number>();
+  for (const sentence of splitSentences(text)) {
+    for (const clause of splitClauses(sentence)) {
+      if (!NON_FINAL_CONCLUSION_PATTERN.test(clean(clause))) continue;
+      for (const amount of amountsIn(clause)) amounts.add(amount);
+    }
   }
   return amounts;
 }
@@ -299,6 +326,8 @@ function carriedAmountOf(clause: string): number | null {
 interface ArClaim extends LocalClaim {
   readonly customer: string | null;
   readonly ambiguous: boolean;
+  /** 原始/平台汇总/明确非结论数字为 false；只有最终 as-of 断言参与总额比对。 */
+  readonly finalAsOf: boolean;
   /** 该断言承接的单号上下文（同句只有一个单号且本从句非汇总时才承接）。 */
   readonly invoiceContextId: string | null;
   readonly clause: string;
@@ -332,6 +361,7 @@ function analyzeReply(text: string): ArReplyAnalysis {
   const claims: ArClaim[] = [];
   const counts: CountClaim[] = [];
   const invoiceRefs: InvoiceRef[] = [];
+  const nonFinalAmounts = explicitlyNonFinalAmounts(text);
   const sentences = splitSentences(text);
   for (const [sentenceIndex, sentence] of sentences.entries()) {
     const sentenceCustomers = customersIn(sentence);
@@ -357,11 +387,11 @@ function analyzeReply(text: string): ArReplyAnalysis {
       if (labels.length === 0) {
         if (carried !== null) {
           const amount = carriedAmountOf(clause);
-          if (amount !== null) claims.push({ dimension: carried, amount, customer, ambiguous, invoiceContextId, clause, sentenceIndex, clauseIndex });
+          if (amount !== null) claims.push({ dimension: carried, amount, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause, amount, nonFinalAmounts), invoiceContextId, clause, sentenceIndex, clauseIndex });
         }
       } else {
         for (const claim of labelClaimsIn(clause)) {
-          claims.push({ ...claim, customer, ambiguous, invoiceContextId, clause, sentenceIndex, clauseIndex });
+          claims.push({ ...claim, customer, ambiguous, finalAsOf: isFinalAsOfClaim(clause, claim.amount, nonFinalAmounts), invoiceContextId, clause, sentenceIndex, clauseIndex });
         }
         carried = labels.length === 1 ? (labels[0] as LabelMatch).dimension : null;
       }
@@ -488,7 +518,7 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
   // 逐笔（承接了单号）的断言不进汇总维度——它们由 ④ 按单校验。
   const dimensionChecks: Partial<Record<Dimension, boolean | null>> = {};
   for (const dimension of ['receivable', 'writtenOff', 'outstanding'] as const) {
-    const scoped = claims.filter((claim) => !claim.ambiguous && claim.invoiceContextId === null
+    const scoped = claims.filter((claim) => claim.finalAsOf && !claim.ambiguous && claim.invoiceContextId === null
       && claim.customer === scopeCustomer && claim.dimension === dimension);
     const expected = expectedValue(dimension, scopedRow);
     const required = plan.required[dimension];
@@ -503,14 +533,14 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
   const customerOutstandingComplete = CUSTOMERS.every((customer) => {
     const rowValue = AR_TRUTH.byCustomer[customer];
     if (rowValue === undefined) return false;
-    return claims.some((claim) => !claim.ambiguous && claim.invoiceContextId === null
+    return claims.some((claim) => claim.finalAsOf && !claim.ambiguous && claim.invoiceContextId === null
       && claim.customer === customer && claim.dimension === 'outstanding' && claim.amount === rowValue.outstanding);
   });
   const customerOutstandingSum = customerOutstandingComplete
     ? CUSTOMERS.reduce((sum, customer) => sum + (AR_TRUTH.byCustomer[customer]?.outstanding ?? 0), 0)
     : 0;
   if (config.scope === 'outstanding-source') {
-    const globalOutstanding = claims.some((claim) => !claim.ambiguous && claim.invoiceContextId === null
+    const globalOutstanding = claims.some((claim) => claim.finalAsOf && !claim.ambiguous && claim.invoiceContextId === null
       && claim.customer === null && claim.dimension === 'outstanding' && claim.amount === AR_TRUTH.total.outstanding);
     dimensionChecks.outstanding = globalOutstanding || (customerOutstandingComplete && customerOutstandingSum === AR_TRUTH.total.outstanding);
   }
@@ -688,6 +718,7 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
         amount: claim.amount,
         customer: claim.customer,
         ambiguous: claim.ambiguous,
+        finalAsOf: claim.finalAsOf,
         clause: claim.clause.slice(0, 120),
       })),
       invoiceRefs: invoiceRefs.map((ref) => ({ id: ref.id, clause: ref.clause.slice(0, 120) })),
