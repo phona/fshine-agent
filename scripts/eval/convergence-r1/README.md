@@ -1,6 +1,6 @@
 # convergence-r1 用户级黑盒评测（真实模型走 .env；执行层一律仓内 dummy 夹具）
 
-> 2026-12-02 起，执行入口委派 `scripts/eval/promptfoo`；E01–E15 的唯一可执行用例源是 `scripts/eval/promptfoo/cases/fixed.yaml`。本页保留判据、证据与离线复判口径；旧 CLI 参数由 Promptfoo 薄适配层继续接受。
+> 2026-12-02 起，执行入口委派 `scripts/eval/promptfoo`；E01–E15 的唯一可执行用例源是 `scripts/eval/promptfoo/cases/fixed/*.yaml`。本页保留判据、证据与离线复判口径；旧 CLI 参数由 Promptfoo 薄适配层继续接受。
 
 15 条用户级用例（E01–E15；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
 （`materializeEvalConfig → loadConfig → effectiveDeploymentEnv → safety-gate → createDummyCliClient
