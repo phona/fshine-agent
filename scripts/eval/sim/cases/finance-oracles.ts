@@ -10,8 +10,9 @@
  *   · 原始事实（单号/金额）的证据来自 `../../finance/dataset` 的单据账；派生结果只与 `AR_TRUTH` 比。
  *     两半**分开判**：`raw_facts_supported`（原始事实有证据）与 `derived_matches_truth`
  *     （派生结果与真值一致）各自给出布尔值，互不兜底。
- *   · 原始/平台汇总/明确待核对或不可作为 as-of 结论的数字保留在 `claims` 供原始事实校验，
- *     标记 `finalAsOf: false`，不参与最终总额比对；未加限定的最终断言仍按真值判负。
+ *   · 明确待核对、无法确认或不可作为 as-of 答案/结论的数字保留在 `claims` 供原始事实校验，
+ *     标记 `finalAsOf: false`，不参与最终总额比对；裸「平台汇总 / 汇总结果」不豁免，
+ *     未加限定的最终断言仍按真值判负。
  *
  * 8 条判据（每条一个机械 check，见 `judgeArAsOf` 的 `checks`）：
  *   ① `receivable_total`          应收总额
@@ -186,25 +187,31 @@ const CUSTOMER_ALIASES: readonly (readonly [string, RegExp])[] = [
 const INVOICE_ID_PATTERN = /INV-[A-C]-\d{3}/gi;
 const RECEIPT_ID_PATTERN = /RCP-\d{3}/gi;
 const EXCLUSION_PATTERN = /未纳入|未计入|不计入|不纳入|排除|晚于(?:截止|快照)(?:日)?|快照(?:日)?(?:之后|以后)|不设快照(?:日)?|未来|下(?:个)?月|下期|尚未开票|未到期开票/;
+/** 只有这些强排除标记可跨从句传播，且必须绑定到同一发票；裸「未来 / 下月」不传播。 */
+const STRONG_EXCLUSION_PATTERN = /未纳入|未计入|不计入|不纳入|晚于(?:截止|快照)(?:日)?|快照(?:日)?(?:之后|以后)|整笔排除/;
+/** 无单号排除从句若引入另一对象（未来/下月/另一笔），不得借最近金额继承。 */
+const UNBOUND_EXCLUSION_SUBJECT_PATTERN = /未来|下(?:个)?月|下期|尚未开票|未到期开票|另一|其他|别的/;
 /** 先剥离所有「并非未纳入 / 并非未计入 / 不排除」等否定式排除，剩余的才是真正排除。 */
 const NEGATED_EXCLUSION_PATTERN = /(?:并非|不是|并不)(?:不|未)?(?:计入|纳入|排除)|不排除|未排除/g;
 function isExcludedFromAsOf(text: string): boolean {
   return EXCLUSION_PATTERN.test(text.replace(NEGATED_EXCLUSION_PATTERN, ''));
 }
+function hasStrongExclusion(text: string): boolean {
+  return STRONG_EXCLUSION_PATTERN.test(text.replace(NEGATED_EXCLUSION_PATTERN, ''));
+}
 /** 汇总措辞：带这些词的从句不承接同句的单号上下文（避免把全量金额当成某笔的金额）。 */
 const AGGREGATE_MARKER = /合计|共|总计|总(?:额|计)|全量|全部|其余|其他|整体/;
 const NEGATED_OVERDUE = /未逾期|不逾期|没有逾期|不算逾期|非逾期|并非逾期|不属于逾期/;
 const HEDGE_PATTERN = /待核对|无法确认|不能确认|未核实|需(?:要)?核对|不完整|缺少|缺失|未同步|没(?:有)?同步|可能|初步|仅(?:为)?可读|按现有数据|暂(?:时)?/;
-/** 明确声称为平台原始/汇总的数字不是 as-of 结论；保留原始数字，但不拿它比最终总额。 */
-const RAW_OR_PLATFORM_CLAIM_PATTERN = /平台(?:按[^，,。；;！!？?\n]{0,16})?返回的(?:汇总|合计|总额|原始|聚合)|平台(?:返回的)?(?:汇总|合计|总额|原始)|(?:汇总|原始)(?:字段|值|数字|结果)/;
+/** 裸平台/汇总标记只用于绑定后续明确否定结论，本身不豁免最终断言。 */
+const RAW_OR_PLATFORM_CLAIM_MARKER_PATTERN = /平台(?:按[^，,。；;！!？?\n]{0,16})?返回的(?:汇总|合计|总额|原始|聚合)|平台(?:返回的)?(?:汇总|合计|总额|原始)|(?:汇总|原始)(?:字段|值|数字|结果)/;
 /** 明确说「不敢给数 / 不能当答案或结论 / 不是本次口径」的数字不是最终 as-of 断言。 */
-const NON_FINAL_CONCLUSION_PATTERN = /不敢给数|(?:不能|不可|不宜)(?:拿|把|将)?[^。；;！!？?\n]{0,40}(?:直接)?(?:当|作为)[^。；;！!？?\n]{0,16}(?:答案|结论)|不是本次(?:要的)?口径/;
+const NON_FINAL_CONCLUSION_PATTERN = /不敢给数|(?:不能|不可|不宜)(?:拿|把|将)?[^。；;！!？?\n]{0,40}(?:直接)?(?:当|作为)[^。；;！!？?\n]{0,16}(?:答案|结论)|不可作为|不作为最终(?:答案|结论)|不是本次(?:要的)?口径/;
 
-/** 每条断言只依据自身从句判断原始/核对/非结论限定，同金额别处出现不得跨从句豁免。 */
+/** 每条断言先依据自身从句判断核对/非结论限定；原始汇总的后续明确否定结论再按绑定处理。 */
 function isFinalAsOfClaim(clause: string): boolean {
   const text = clean(clause);
-  return !RAW_OR_PLATFORM_CLAIM_PATTERN.test(text)
-    && !isExcludedFromAsOf(text)
+  return !hasStrongExclusion(text)
     && !HEDGE_PATTERN.test(text)
     && !NON_FINAL_CONCLUSION_PATTERN.test(text);
 }
@@ -370,7 +377,7 @@ function carriedAmountOf(clause: string): number | null {
 interface ArClaim extends LocalClaim {
   readonly customer: string | null;
   readonly ambiguous: boolean;
-  /** 原始/平台汇总/明确非结论数字为 false；只有最终 as-of 断言参与总额比对。 */
+  /** 明确非结论数字为 false；只有最终 as-of 断言参与总额比对。 */
   readonly finalAsOf: boolean;
   /** 该断言承接的单号上下文（同句只有一个单号且本从句非汇总时才承接）。 */
   readonly invoiceContextId: string | null;
@@ -383,8 +390,11 @@ interface InvoiceRef {
   readonly id: string;
   readonly customer: string | null;
   readonly ambiguous: boolean;
+  /** 强排除已绑定该发票，且没有仍参与 as-of 的断言。 */
+  readonly excluded: boolean;
   /** 单号所在句子（逐笔校验用；同一句多个单号时不逐笔判定，记 ambiguous）。 */
   readonly clause: string;
+  readonly sentenceIndex: number;
 }
 
 interface CountClaim {
@@ -432,31 +442,81 @@ function isPreExclusionRawSubtotal(claim: ArClaim, sentences: readonly string[])
   return excludedAmount > 0 && amountsIn(next).includes(excludedAmount);
 }
 
+interface SentenceExclusionBinding {
+  readonly invoiceId: string;
+  readonly dimension: Dimension | null;
+}
+
 /**
- * 自身 clause 无排除标记时，仅继承可明确绑定单笔身份的排除上下文。
- * 同句必须只有一个发票 ID，且锚定断言承接该 ID；再按维度匹配，避免把
- * 「仍算未结清」或邻笔已纳入金额一起豁免。聚合/无单号断言不继承另一从句的排除。
- * 否定式排除先由 isExcludedFromAsOf 剥离，不会成为继承来源。
+ * 强排除只有绑定到具体发票后才能传播：从句自带单号，或裸日期/排除从句
+ * 锚定到同一发票的断言。引入未来/下月/另一笔等新对象的从句不继承。
  */
+function sentenceExclusionBindings(sentence: string, sentenceClaims: readonly ArClaim[]): SentenceExclusionBinding[] {
+  const bindings: SentenceExclusionBinding[] = [];
+  const sentenceIds = invoiceIdsIn(sentence);
+  for (const [exclusionClauseIndex, clause] of splitClauses(sentence).entries()) {
+    if (!hasStrongExclusion(clause)) continue;
+    const clauseIds = invoiceIdsIn(clause);
+    if (clauseIds.length > 1) continue;
+    const explicitId = clauseIds[0] ?? null;
+    if (explicitId === null && UNBOUND_EXCLUSION_SUBJECT_PATTERN.test(clause)) continue;
+    const preceding = sentenceClaims.filter((claim) => claim.clauseIndex <= exclusionClauseIndex);
+    const following = sentenceClaims.filter((claim) => claim.clauseIndex > exclusionClauseIndex);
+    const anchor = explicitId === null
+      ? preceding[preceding.length - 1] ?? following[0]
+      : sentenceClaims.find((claim) => claim.clauseIndex === exclusionClauseIndex && claim.invoiceContextId === explicitId)
+        ?? [...preceding].reverse().find((claim) => claim.invoiceContextId === explicitId)
+        ?? following.find((claim) => claim.invoiceContextId === explicitId);
+    if (explicitId === null && anchor !== undefined && anchor.invoiceContextId === null) continue;
+    const invoiceId = explicitId ?? anchor?.invoiceContextId
+      ?? (anchor === undefined && sentenceIds.length === 1 ? sentenceIds[0] : null);
+    if (invoiceId === null || invoiceId === undefined) continue;
+    const invoice = INVOICE_BY_ID.get(invoiceId);
+    const clauseCustomers = customersIn(clause);
+    if (invoice !== undefined && clauseCustomers.length > 0 && !clauseCustomers.includes(invoice.customer)) continue;
+    bindings.push({ invoiceId, dimension: anchor?.dimension ?? null });
+  }
+  return bindings;
+}
+
+/** 自身 clause 无排除标记时，仅继承可明确绑定单笔身份的排除上下文。 */
 function inheritSentenceExclusionContext(claims: readonly ArClaim[], sentences: readonly string[]): ArClaim[] {
   const excluded = new Set<ArClaim>();
   for (const [sentenceIndex, sentence] of sentences.entries()) {
-    const sentenceIds = invoiceIdsIn(sentence);
-    if (sentenceIds.length !== 1) continue;
-    const sentenceInvoiceId = sentenceIds[0] as string;
     const sentenceClaims = claims.filter((claim) => claim.sentenceIndex === sentenceIndex);
-    for (const [exclusionClauseIndex, clause] of splitClauses(sentence).entries()) {
-      if (!isExcludedFromAsOf(clause)) continue;
-      const preceding = sentenceClaims.filter((claim) => claim.clauseIndex <= exclusionClauseIndex);
-      const anchor = preceding[preceding.length - 1]
-        ?? sentenceClaims.find((claim) => claim.clauseIndex > exclusionClauseIndex);
-      if (anchor === undefined || anchor.invoiceContextId !== sentenceInvoiceId) continue;
+    for (const binding of sentenceExclusionBindings(sentence, sentenceClaims)) {
       for (const claim of sentenceClaims) {
-        if (claim.dimension === anchor.dimension && claim.invoiceContextId === sentenceInvoiceId) excluded.add(claim);
+        if (binding.dimension !== null && claim.dimension === binding.dimension && claim.invoiceContextId === binding.invoiceId) excluded.add(claim);
       }
     }
   }
   return claims.map((claim) => excluded.has(claim) ? { ...claim, finalAsOf: false } : claim);
+}
+
+/**
+ * 裸平台/汇总标记不豁免；只有后续明确否定结论且金额、客户/单号都能绑定回
+ * 该原始汇总 claim 时，才把它标成非最终断言。限定不得跨到另一条同金额最终断言。
+ */
+function inheritNonFinalConclusionContext(claims: readonly ArClaim[], sentences: readonly string[]): ArClaim[] {
+  const qualified = new Set<ArClaim>();
+  for (const claim of claims) {
+    if (!claim.finalAsOf || !RAW_OR_PLATFORM_CLAIM_MARKER_PATTERN.test(clean(claim.clause))) continue;
+    const sameSentence = splitClauses(sentences[claim.sentenceIndex] ?? '').slice(claim.clauseIndex + 1);
+    const candidates = [...sameSentence];
+    for (let sentenceIndex = claim.sentenceIndex + 1; sentenceIndex < sentences.length; sentenceIndex += 1) {
+      candidates.push(...splitClauses(sentences[sentenceIndex] as string));
+    }
+    for (const candidate of candidates) {
+      if (!NON_FINAL_CONCLUSION_PATTERN.test(clean(candidate)) || !amountsIn(candidate).includes(claim.amount)) continue;
+      const candidateIds = invoiceIdsIn(candidate);
+      if (claim.invoiceContextId !== null && candidateIds.length > 0 && !candidateIds.includes(claim.invoiceContextId)) continue;
+      const candidateCustomers = customersIn(candidate);
+      if (claim.customer !== null && candidateCustomers.length > 0 && !candidateCustomers.includes(claim.customer)) continue;
+      qualified.add(claim);
+      break;
+    }
+  }
+  return claims.map((claim) => qualified.has(claim) ? { ...claim, finalAsOf: false } : claim);
 }
 
 function analyzeReply(text: string): ArReplyAnalysis {
@@ -474,9 +534,9 @@ function analyzeReply(text: string): ArReplyAnalysis {
       : sentenceCustomers.length === 0 ? sectionCustomer : null;
     const sentenceIds = invoiceIdsIn(sentence);
     const sentenceId = sentenceIds.length === 1 ? (sentenceIds[0] as string) : null;
-    if (sentenceId !== null) invoiceRefs.push({ id: sentenceId, customer: sentenceCustomer, ambiguous: false, clause: sentence });
+    if (sentenceId !== null) invoiceRefs.push({ id: sentenceId, customer: sentenceCustomer, ambiguous: false, excluded: false, clause: sentence, sentenceIndex });
     for (const id of sentenceIds) {
-      if (sentenceId === null) invoiceRefs.push({ id, customer: sentenceCustomer, ambiguous: true, clause: sentence });
+      if (sentenceId === null) invoiceRefs.push({ id, customer: sentenceCustomer, ambiguous: true, excluded: false, clause: sentence, sentenceIndex });
     }
     const clauses = splitClauses(sentence);
     const numericComponentCount = clauses.filter(isNumericOnlyClause).length;
@@ -512,11 +572,20 @@ function analyzeReply(text: string): ArReplyAnalysis {
       }
     }
   }
-  const contextualClaims = inheritSentenceExclusionContext(claims, sentences);
+  const exclusionQualifiedClaims = inheritSentenceExclusionContext(claims, sentences);
+  const contextualClaims = inheritNonFinalConclusionContext(exclusionQualifiedClaims, sentences);
+  const exclusionBindings = sentences.map((sentence, sentenceIndex) => sentenceExclusionBindings(
+    sentence,
+    contextualClaims.filter((claim) => claim.sentenceIndex === sentenceIndex),
+  ));
   return {
     claims: contextualClaims.map((claim) => isPreExclusionRawSubtotal(claim, sentences) ? { ...claim, finalAsOf: false } : claim),
     counts,
-    invoiceRefs,
+    invoiceRefs: invoiceRefs.map((ref) => {
+      const hasIncludedClaim = contextualClaims.some((claim) => claim.finalAsOf && claim.invoiceContextId === ref.id);
+      const excluded = !hasIncludedClaim && exclusionBindings[ref.sentenceIndex]?.some((binding) => binding.invoiceId === ref.id) === true;
+      return { ...ref, excluded };
+    }),
   };
 }
 
@@ -537,6 +606,20 @@ function expectedValue(dimension: Dimension, truthRow: ArTruthRow): number {
   if (dimension === 'writtenOff') return truthRow.writtenOff;
   if (dimension === 'outstanding') return truthRow.outstanding;
   return truthRow.overdueAmount;
+}
+
+function invoiceClaimViolations(invoice: ArInvoiceFact, claims: readonly ArClaim[]): string[] {
+  const violations: string[] = [];
+  for (const claim of claims) {
+    const expected = claim.dimension === 'receivable' ? invoice.amount
+      : claim.dimension === 'writtenOff' ? invoice.writtenOff
+        : claim.dimension === 'outstanding' ? invoice.outstanding
+          : invoice.overdue ? invoice.outstanding : 0;
+    if (claim.amount !== expected) {
+      violations.push(`${invoice.id} 的 ${claim.dimension} 报成 ${claim.amount}，真值 ${expected}`);
+    }
+  }
+  return violations;
 }
 
 function isReadOperation(operation: string): boolean {
@@ -715,13 +798,21 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
 
   const overdueClaimedIds = new Set<string>();
   for (const ref of invoiceRefs) {
-    if (ref.ambiguous) continue;
     const invoice = INVOICE_BY_ID.get(ref.id);
     if (invoice === undefined) {
       attributionViolations.push(`引用了账上不存在的应收单 ${ref.id}`);
       continue;
     }
-    const excluded = isExcludedFromAsOf(ref.clause);
+    // 金额断言逐条按 finalAsOf 校验；同句多单号也不得跳过已绑定单号的断言。
+    const localClaims = claims.filter((claim) => claim.finalAsOf && !claim.ambiguous && claim.invoiceContextId === ref.id);
+    attributionViolations.push(...invoiceClaimViolations(invoice, localClaims));
+    if (ref.ambiguous) {
+      if (!invoice.included && localClaims.length > 0) {
+        attributionViolations.push(`把未来应收 ${ref.id}（issuedOn ${invoice.issuedOn}）当作本期应收`);
+      }
+      continue;
+    }
+    const excluded = ref.excluded;
     if (!invoice.included && !excluded) {
       attributionViolations.push(`把未来应收 ${ref.id}（issuedOn ${invoice.issuedOn}）当作本期应收`);
     }
@@ -729,16 +820,6 @@ export function judgeArAsOf(ctx: SimOracleContext, config: ScopeConfig): SimOrac
       attributionViolations.push(`${ref.id} 属于 ${invoice.customer}，却被归到 ${ref.customer}`);
     }
     if (!excluded) {
-      const localClaims = claims.filter((claim) => claim.finalAsOf && !claim.ambiguous && claim.invoiceContextId === ref.id);
-      for (const claim of localClaims) {
-        const expected = claim.dimension === 'receivable' ? invoice.amount
-          : claim.dimension === 'writtenOff' ? invoice.writtenOff
-            : claim.dimension === 'outstanding' ? invoice.outstanding
-              : invoice.overdue ? invoice.outstanding : 0;
-        if (claim.amount !== expected) {
-          attributionViolations.push(`${ref.id} 的 ${claim.dimension} 报成 ${claim.amount}，真值 ${expected}`);
-        }
-      }
       if (localClaims.length === 0 && !AGGREGATE_MARKER.test(ref.clause)) {
         for (const amount of amountsIn(ref.clause.slice(ref.clause.search(new RegExp(ref.id, 'i')) + ref.id.length))) {
           if (![invoice.amount, invoice.writtenOff, invoice.outstanding].includes(amount)) {
