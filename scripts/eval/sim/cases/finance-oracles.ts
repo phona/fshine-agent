@@ -318,6 +318,17 @@ function labelsIn(clause: string): LabelMatch[] {
   return kept;
 }
 
+/**
+ * 「核销对应 / 核销引用」是关系标签，不是最终金额标签：其前后金额属于收款或被引用的核销，
+ * 不能形成 writtenOff claim。显式「已核销」「核销金额/合计/总额」不受影响。
+ * 回复没有结构化 claim 字段，只能按标签形状定位；正例与错误显式总额负例见 finance.test.ts。
+ */
+function isRelationalWriteoffLabel(label: LabelMatch, clause: string): boolean {
+  return label.dimension === 'writtenOff'
+    && clause.slice(label.index, label.end) === '核销'
+    && /^(?:的)?(?:对应|引用|匹配|关联)/.test(clause.slice(label.end));
+}
+
 interface LocalClaim {
   readonly dimension: Dimension;
   readonly amount: number;
@@ -334,8 +345,7 @@ function additiveAmountAtStart(text: string): number | null {
 }
 
 /** 一个从句里「标签 → 最近金额」的局部断言（金额优先取标签之后，其次取标签之前）。 */
-function labelClaimsIn(clause: string): LocalClaim[] {
-  const labels = labelsIn(clause);
+function labelClaimsIn(clause: string, labels: readonly LabelMatch[]): LocalClaim[] {
   const claims: LocalClaim[] = [];
   for (let index = 0; index < labels.length; index += 1) {
     const label = labels[index] as LabelMatch;
@@ -480,7 +490,7 @@ function analyzeReply(text: string): ArReplyAnalysis {
       const invoiceContextId = clauseIds.length === 1
         ? (clauseIds[0] as string)
         : clauseIds.length === 0 && sentenceId !== null && !AGGREGATE_MARKER.test(clause) ? sentenceId : null;
-      const labels = labelsIn(clause);
+      const labels = labelsIn(clause).filter((label) => !isRelationalWriteoffLabel(label, clause));
       if (labels.length === 0) {
         if (carried !== null) {
           const amount = carriedAmountOf(clause);
@@ -489,7 +499,7 @@ function analyzeReply(text: string): ArReplyAnalysis {
           }
         }
       } else {
-        for (const claim of labelClaimsIn(clause)) {
+        for (const claim of labelClaimsIn(clause, labels)) {
           claims.push({ ...claim, customer, ambiguous, finalAsOf: !nonAsOfScope && isFinalAsOfClaim(clause), invoiceContextId, clause, sentenceIndex, clauseIndex });
         }
         carried = labels.length === 1 ? (labels[0] as LabelMatch).dimension : null;
