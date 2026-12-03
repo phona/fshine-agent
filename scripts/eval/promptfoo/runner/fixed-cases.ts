@@ -1,10 +1,7 @@
 /** The YAML catalog is the only executable source of E01–E15 data. */
-import { readFileSync } from 'node:fs';
-import { parse as parseYaml } from 'yaml';
 import type { UserCase } from '../../convergence-r1/cases';
+import { loadCaseDocuments } from '../lib/paths.mjs';
 import { resolveFixedOracle } from './fixed-oracles';
-
-export const FIXED_YAML = new URL('../cases/fixed.yaml', import.meta.url);
 
 export interface FixedCatalogEntry {
   caseId: string;
@@ -19,8 +16,9 @@ export interface FixedCatalogEntry {
 }
 
 export function loadFixedCatalog(): FixedCatalogEntry[] {
-  const document = parseYaml(readFileSync(FIXED_YAML, 'utf8')) as { cases: FixedCatalogEntry[] };
-  return document.cases;
+  return loadCaseDocuments<{ suite: string; cases: FixedCatalogEntry[] }>()
+    .filter(({ document }) => document.suite === 'fixed')
+    .flatMap(({ document }) => document.cases);
 }
 
 export function fixedCaseFromYaml(entry: Pick<FixedCatalogEntry, 'caseId' | 'sourceCaseId' | 'title' | 'oracleId' | 'definition'>): UserCase {

@@ -47,6 +47,14 @@ export const REPO_ROOT: string;
 export const CASE_FILES: readonly string[];
 export const DEFAULT_OUTPUT_ROOT: string;
 
+export interface LoadedCaseDocument<T = unknown> {
+  readonly file: string;
+  readonly document: T;
+}
+
+export function discoverCaseFiles(root?: string): string[];
+export function loadCaseDocuments<T = unknown>(root?: string): LoadedCaseDocument<T>[];
+
 export function sha256Hex(value: string | Uint8Array): string;
 export function isInsideRoot(root: string, target: string): boolean;
 export function assertInsideRoot(root: string, target: string, label?: string): string;

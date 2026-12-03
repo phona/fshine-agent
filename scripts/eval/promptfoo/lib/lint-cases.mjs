@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import Ajv2020 from 'ajv/dist/2020.js';
-import { parse as parseYaml } from 'yaml';
 
-import { CASE_FILES, PROMPTFOO_ROOT, readJson } from './paths.mjs';
+import { PROMPTFOO_ROOT, loadCaseDocuments, readJson } from './paths.mjs';
 import { loadFixedCanary, resolveFixedOracle } from '../runner/fixed.ts';
 import { fixedCaseFromYaml } from '../runner/fixed-cases.ts';
 import { loadSimCanary, resolveSimOracle, simCaseFromYaml } from '../runner/sim.ts';
@@ -16,10 +14,7 @@ const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validateCaseSchema = ajv.compile(caseSchema);
 
 export function loadCaseCatalog() {
-  const documents = CASE_FILES.map((file) => ({
-    file: path.relative(PROMPTFOO_ROOT, file).split(path.sep).join('/'),
-    document: parseYaml(readFileSync(file, 'utf8')),
-  }));
+  const documents = loadCaseDocuments();
   const cases = documents.flatMap((entry) => entry.document.cases);
   return { documents, cases };
 }
@@ -33,6 +28,12 @@ export function lintCaseCatalog(catalog) {
   const errors = [];
   const blockedCaseIds = [];
   const seenCaseIds = new Set();
+
+  for (const suite of ['fixed', 'sim']) {
+    if (!catalog.documents.some(({ document }) => document?.suite === suite)) {
+      errors.push(`缺少 ${suite} 用例文档`);
+    }
+  }
 
   for (const { file, document } of catalog.documents) {
     errors.push(...schemaErrors(validateCaseSchema, document, `${file}: `));

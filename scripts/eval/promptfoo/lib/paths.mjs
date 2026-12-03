@@ -3,12 +3,71 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parse as parseYaml } from 'yaml';
+
 export const PROMPTFOO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO_ROOT = path.resolve(PROMPTFOO_ROOT, '../../..');
-export const CASE_FILES = Object.freeze([
-  path.join(PROMPTFOO_ROOT, 'cases', 'fixed.yaml'),
-  path.join(PROMPTFOO_ROOT, 'cases', 'sim.yaml'),
-]);
+
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function readDocumentOrder(file) {
+  let document;
+  try {
+    document = parseYaml(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`无法解析用例文档 ${file}：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+    throw new Error(`用例文档必须是对象：${file}`);
+  }
+  if (!Number.isSafeInteger(document.order) || document.order < 0) {
+    throw new Error(`用例文档 order 必须是非负安全整数：${file}`);
+  }
+  return document.order;
+}
+
+/** Discover legacy single files and chapter files, then order documents by their manual order. */
+export function discoverCaseFiles(root = PROMPTFOO_ROOT) {
+  const casesRoot = path.join(root, 'cases');
+  const candidates = [];
+  for (const suite of ['fixed', 'sim']) {
+    const singleFile = path.join(casesRoot, `${suite}.yaml`);
+    if (fileExists(singleFile)) candidates.push(singleFile);
+
+    const directory = path.join(casesRoot, suite);
+    try {
+      if (!statSync(directory).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => compareText(a.name, b.name))) {
+      if (entry.isFile() && entry.name.endsWith('.yaml')) candidates.push(path.join(directory, entry.name));
+    }
+  }
+  return [...new Set(candidates)]
+    .map((file) => ({ file, order: readDocumentOrder(file) }))
+    .sort((left, right) => left.order - right.order || compareText(left.file, right.file))
+    .map(({ file }) => file);
+}
+
+export function loadCaseDocuments(root = PROMPTFOO_ROOT) {
+  return discoverCaseFiles(root).map((file) => {
+    let document;
+    try {
+      document = parseYaml(readFileSync(file, 'utf8'));
+    } catch (error) {
+      throw new Error(`无法解析用例文档 ${file}：${error instanceof Error ? error.message : String(error)}`);
+    }
+    return {
+      file: path.relative(root, file).split(path.sep).join('/'),
+      document,
+    };
+  });
+}
+
+export const CASE_FILES = Object.freeze(discoverCaseFiles());
 export const DEFAULT_OUTPUT_ROOT = path.join(REPO_ROOT, '.runtime', 'promptfoo');
 
 export function sha256Hex(value) {

@@ -1,5 +1,7 @@
-schemaVersion: 1
+schemaVersion: 2
 suite: fixed
+chapter: 固定用户级黑盒评测
+order: 10
 cases:
   - caseId: E01
     kind: fixed

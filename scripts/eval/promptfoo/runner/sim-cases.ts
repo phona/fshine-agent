@@ -1,15 +1,11 @@
 /** YAML is the only executable source of SimCase data. */
-import { readFileSync } from 'node:fs';
-import { parse as parseYaml } from 'yaml';
-
 import {
   validateSimCase,
   type SimActionKind,
   type SimCase,
   type SimInjection,
 } from '../../sim/case';
-
-export const SIM_YAML = new URL('../cases/sim.yaml', import.meta.url);
+import { loadCaseDocuments } from '../lib/paths.mjs';
 
 export interface SimCaseDefinition {
   readonly caseId: string;
@@ -40,8 +36,9 @@ export interface BlockedInteractionCase {
 }
 
 export function loadSimCatalog(): SimCaseDefinition[] {
-  const document = parseYaml(readFileSync(SIM_YAML, 'utf8')) as { cases: SimCaseDefinition[] };
-  return document.cases;
+  return loadCaseDocuments<{ suite: string; cases: SimCaseDefinition[] }>()
+    .filter(({ document }) => document.suite === 'sim')
+    .flatMap(({ document }) => document.cases);
 }
 
 /** Project one YAML entry into the existing SimCase shape without copying data. */

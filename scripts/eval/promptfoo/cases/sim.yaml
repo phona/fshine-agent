@@ -1,5 +1,7 @@
-schemaVersion: 1
+schemaVersion: 2
 suite: sim
+chapter: 模拟用户评测
+order: 20
 cases:
   - caseId: SIM-05
     kind: sim
