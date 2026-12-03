@@ -285,6 +285,7 @@ test('lint rejects calendar-relative dates in every Sim user-visible field but a
     ['最近一周', '2026-11-09'],
     ['月初', '2026-11-01'],
     ['周末', '2026-11-15'],
+    ['去年', '2025-01-01'],
   ]) {
     const anchoredWord = clone(loadCaseCatalog());
     const wordEntry = anchoredWord.cases.find((candidate) => candidate.kind === 'sim');
@@ -306,7 +307,7 @@ test('calendar-relative lint covers every prefix/unit combination and common inf
   const phrases = [
     ...['上', '下', '本', '这', '前', '后'].flatMap((prefix) =>
       ['月', '季度', '星期', '周', '天', '日', '年'].map((unit) => `${prefix}${unit}`)),
-    '上个季度', '上个星期', '上个月底', '上周末', '这个月', '下个星期', '这几天', '前几年',
+    '上个季度', '上个星期', '上个月底', '上周末', '这个月', '下个星期', '这几天', '前几年', '去年',
   ];
   for (const phrase of phrases) {
     const catalog = clone(base);
