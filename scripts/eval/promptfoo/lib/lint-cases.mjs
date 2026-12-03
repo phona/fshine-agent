@@ -84,12 +84,14 @@ function hasAffirmativeCalendarAnchor(knowledge, word) {
     while (from < line.length) {
       const index = line.indexOf(word, from);
       if (index === -1) break;
+      const beforeWord = line.slice(0, index);
       const afterWord = line.slice(index + word.length);
       const match = CALENDAR_ABSOLUTE_ANCHOR_PATTERN.exec(afterWord);
       if (match !== null) {
         anchored = true;
         const dateStart = match[0].indexOf(match[1]);
-        if (NEGATED_CALENDAR_ANCHOR_PATTERN.test(match[0].slice(0, dateStart))) return false;
+        if (NEGATED_CALENDAR_ANCHOR_PATTERN.test(beforeWord)
+          || NEGATED_CALENDAR_ANCHOR_PATTERN.test(match[0].slice(0, dateStart))) return false;
       }
       from = index + word.length;
     }

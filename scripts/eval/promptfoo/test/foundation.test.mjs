@@ -327,6 +327,22 @@ test('calendar absolute anchors reject negated mappings and keep affirmative abs
   positiveEntry.knowledge.push('当前日期是 2026-11-15；上个月指 2026-10/W202610');
   assert.equal(lintCaseCatalog(positive).ok, true, lintCaseCatalog(positive).errors.join('\n'));
 
+  const lastYearAffirmative = clone(base);
+  const lastYearEntry = lastYearAffirmative.cases.find((candidate) => candidate.kind === 'sim');
+  lastYearEntry.initialMessage = '请核对去年的数据';
+  lastYearEntry.knowledge.push('当前日期是 2026-11-15', '去年指 2025-01-01');
+  assert.equal(lintCaseCatalog(lastYearAffirmative).ok, true, lintCaseCatalog(lastYearAffirmative).errors.join('\n'));
+
+  for (const negation of ['并非', '并不']) {
+    const catalog = clone(base);
+    const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
+    entry.initialMessage = '请核对去年的数据';
+    entry.knowledge.push('当前日期是 2026-11-15', `${negation}去年指 2025-01-01`);
+    const report = lintCaseCatalog(catalog);
+    assert.equal(report.ok, false, negation);
+    assert.ok(report.errors.some((error) => error.includes('日历相对词') && error.includes('去年')), `${negation}: ${report.errors.join('\n')}`);
+  }
+
   for (const negation of ['不指', '并非', '并非指', '不是', '不是指', '不等于', '不代表', '不对应', '未指', '指的不是']) {
     const catalog = clone(base);
     const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
