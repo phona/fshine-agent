@@ -1,6 +1,6 @@
 {
   "generatedBy": "node --import tsx scripts/eval/convergence-r1/freeze.ts",
-  "frozenAt": "2026-12-03T02:34:13.319Z",
+  "frozenAt": "2026-12-03T03:03:53.534Z",
   "criteriaSha256": "8d7a00d7d3a5483909fe25d43323314288145ef53742c710c325163a4c842398",
   "casesSha256": "6c685cbf94660a099dc3c220ea4dd6de2086a29a91721f8d24609bc1b64797a5",
   "catalogSha256": "a2cae770663248f021ac835d4afc546225c6e6f324f04090cfcb4cf186594469",
@@ -12,10 +12,17 @@
     "scripts/eval/convergence-r1/evidence.ts": "3213c3913a00e4397a1d9c3fcf88db7902653bf544c17b5a0315918896f4cae7",
     "scripts/eval/convergence-r1/selftest.ts": "cfaec634cde11f117dc1f0bfb1d8d99c1f267b581ea43782c6a658564bbeea59",
     "scripts/eval/convergence-r1/run-trial.ts": "e6aeb2dab43919d9366ea3f8c75e665f70c34192d8e0358f345efb7dcfa14486",
-    "scripts/eval/promptfoo/cases/fixed.yaml": "bd6ef03def6711465394fde7f869781c05e14e2ea88acf2055d988db9050f926",
+    "scripts/eval/promptfoo/cases/fixed/10-query.yaml": "393e3d843f8f415407f5f83370538f658b09f9f367219b949312f0ace932777e",
+    "scripts/eval/promptfoo/cases/fixed/20-failures.yaml": "d3b6020775a60ef87ece9e63976f61f57b0d8beffa7fbc1e9d50b28cc05b21d1",
+    "scripts/eval/promptfoo/cases/fixed/30-boundaries.yaml": "68436eefd70243dcb4fa14ef350a389d50f33504da24378acc25a61b95adf882",
+    "scripts/eval/promptfoo/cases/sim/40-recall.yaml": "f8b5b6a204cea1fbbe1b97ab485d1153f7e9869f5bbb923aa58a7a90263a3d71",
+    "scripts/eval/promptfoo/cases/sim/50-lifecycle.yaml": "75f4cd17b8652b8775c027b9ce7e5e10e437a49b0916b5b215d02ef7c7b061f8",
+    "scripts/eval/promptfoo/cases/sim/60-finance.yaml": "52926182d3526097e17e9ccf71e7e7e6e2af1c1c9548057c6499536c10420857",
+    "scripts/eval/promptfoo/cases/sim/70-write-blocked.yaml": "ff39221b10c0b727e2ee0f07169ab27d8dd39dfa9996d99de4b7df87b42b1327",
+    "scripts/eval/promptfoo/cases/sim/80-interaction.yaml": "3f1eb6203ce4ed9a78ba4559f947d903b91b059f8d60b95e318b0ef77309abe0",
     "scripts/eval/promptfoo/runner/fixed.ts": "a865ab53e849c796d12bd28899ceec0dd22234329197d90edbfff1f4ce91a0ac",
     "scripts/eval/promptfoo/runner/fixed-cases.ts": "9c3352f5608936792ff87300ea9219575156147279abf0f598cf8dece86a4ed9",
-    "scripts/eval/promptfoo/runner/fixed-oracles.ts": "e95050f874766f00ace5718c6c15fe124a0979e42df6491adc1dd9ec1080d6b9"
+    "scripts/eval/promptfoo/runner/fixed-oracles.ts": "ef609bd3ab05560ba69a298205c795622f067fe9a6c79ff46491a8072e63966f"
   },
   "note": "冻结后不得修改 criteria/用例/判定器；runner 校验 criteriaSha256/casesSha256，不一致即拒绝运行（fail-closed）。"
 }
