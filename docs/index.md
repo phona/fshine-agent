@@ -1,6 +1,6 @@
 # 文档索引
 
-> 状态：现行，唯一入口。覆盖 `docs/` 下全部 50 篇 Markdown（2026-11-22 增补 task 重定义设计稿后清点；`docs/index.md` 自身不计，分组篇数之和须等于此数，由 `scripts/docs-guard.test.ts` 检查 1b 校验）；本页即入口，不重复列入分组。仓根另见 `../AGENTS.md`（进仓第一约束）与 `../README.md`（使用说明）。
+> 状态：现行，唯一入口。覆盖 `docs/` 下全部 52 篇 Markdown（2026-11-22 增补 task 重定义设计稿后清点；`docs/index.md` 自身不计，分组篇数之和须等于此数，由 `scripts/docs-guard.test.ts` 检查 1b 校验）；本页即入口，不重复列入分组。仓根另见 `../AGENTS.md`（进仓第一约束）与 `../README.md`（使用说明）。
 > 分工：本页只回答「该读哪篇」；决定正文与索引在 `decisions/index.md`，未清债务在 `decisions/debt.md`，未决项在 GitHub issues #67–#74。
 > 历史口径：`history/` 只收封存档案，不按现行规范读、内部链接不保证可用；删除与移档全量以 `git log --diff-filter=D -- docs/` 与 `git log --diff-filter=R -- docs/` 为准（本页不记流水数字）。
 
@@ -30,11 +30,13 @@
 - `product/capability.md` — 产品能力页：支持什么 / 预期行为 / 明确不做（owner 对接正式平台的一页纸；`scripts/product-capability-guard.test.ts` 守卫）。
 - `product/interaction-contract.md` — 什么算"好用"：五条可验收尺子（不打扰 / 有预期 / 可查可接管 / 结论有据 / 分工透明）+ 每条现状。
 
-## eval（评测口径与现行基线，6 篇）
+## eval（评测口径与现行基线，8 篇）
 
 怎么判、样本与预算怎么先写死、接下来还要跑什么——评测只看这一组，过程读数不回流成口径。
 
-- `eval/README.md` — 三类入口、判据冻结纪律、预注册规则、读数与退出码（现行口径）。
+- `eval/README.md` — 三类入口、判据冻结纪律、预注册规则、读数与退出码（现行口径；2026-12-02 起 Promptfoo 仅接管 eval 编排/报告，不重建产品 Runtime）。
+- `eval/case-authoring.md` — 用例编写一页指南：章节 YAML 单一源、fixture/oracle 复用、手册生成与冻结纪律。
+- `eval/manual.md` — 由章节 YAML 生成的评测手册：用户脚本、通过标准、Fixture/Oracle 绑定与 Blocked 原因。
 - `eval/coverage-matrix.md` — 用户级自动化覆盖矩阵：按「用户能做什么」组织的覆盖图 + 场景 → 测试用例定位（`scripts/coverage-matrix-guard.test.ts` 守卫）。
 - `product/business-coverage.md` — 业务级覆盖图（2026-11-19 起已被 `eval/coverage-matrix.md` 取代，仅留历史指针）。
 - `history/r4-acceptance.md` — R4 验收用例设计（v1 预注册基线，测试按 P*-T* 编号引用，已归档）。

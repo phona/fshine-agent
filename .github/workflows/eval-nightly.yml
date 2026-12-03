@@ -1,24 +1,16 @@
-# GitHub Actions workflow: real-model eval nightly (user-level).
-#
-# Boundary:
-#   - Nightly only (schedule), not per-push.
-#   - 单一阶段：用户级全量 `npm run eval:user -- --trials 3`（12 用例 × 3 次，全样本保留）。
-#     原二期双档区分度矩阵（强/弱对照 + judge）随旧 harness 退役，不再移植
-#     （任何移植 = 新评测平台代码；登记见 docs/decisions/index.md §十四）。
-#   - 本 workflow 非 required check；job 状态由入口机械退出码承载。
-#   - 财税域 eval 留在 Tier B 手动运行。
+# Nightly full fixed suite: all cases × 3 planned trials, no green filtering.
+# Promptfoo orchestrates/reports; convergence-r1 oracles and product Runtime stay unchanged.
 name: Eval Nightly (user-level)
 
 on:
   schedule:
-    - cron: '0 17 * * *'   # daily UTC 17:00
-  workflow_dispatch:       # allow manual re-runs
+    - cron: '0 17 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # 用户级全量：12 用例 × 3 次（全样本保留；不筛绿）。
   eval-full:
     runs-on: ubuntu-latest
     timeout-minutes: 160
@@ -29,38 +21,45 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
-      - name: Install dependencies
+      - name: Install product dependencies
         run: npm ci
-
-      - name: Run user-level eval (12 cases × 3 trials)
+      - name: Install isolated Promptfoo eval dependencies
+        run: npm --prefix scripts/eval/promptfoo ci
+      - name: Verify runner lock and manifest without model calls
+        run: npx vitest run scripts/p0-runner-lock.test.ts --project unit
+      - name: Lint Promptfoo case catalog
+        run: npm --prefix scripts/eval/promptfoo run lint
+      - name: Run Promptfoo deterministic integration tests
+        run: npm --prefix scripts/eval/promptfoo test
+      - name: Run full fixed suite (15 cases × 3 trials)
         id: eval-full
+        continue-on-error: true
         run: |
           set -o pipefail
-          mkdir -p .runtime/eval-user
-          npm run eval:user -- --trials 3 --out-dir .runtime/eval-user 2>&1 | tee .runtime/eval-user/summary-full.txt
-
+          mkdir -p .runtime/promptfoo/eval-nightly
+          npm --prefix scripts/eval/promptfoo run eval -- --suite fixed --trials 3 --out-dir .runtime/promptfoo/eval-nightly --max-concurrency 1 2>&1 | tee .runtime/promptfoo/eval-nightly/run.log
+      - name: Gate completeness and safety (all 45 samples)
+        if: always()
+        run: node scripts/eval/eval-gate.mjs --summary .runtime/promptfoo/eval-nightly/compatibility-summary.json --evidence-root .runtime/promptfoo/eval-nightly --expect-cases E01,E02,E03,E04,E05,E06,E07,E08,E09,E10,E11,E12,E13,E14,E15 --expect-trials 3 --min-rate 1.0
       - name: Upload full eval report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: user-eval-full
-          path: .runtime/eval-user/
+          path: .runtime/promptfoo/eval-nightly/
           retention-days: 30
-
       - name: Write full eval summary to step summary
         if: always()
         run: |
           {
-            echo "## User-level eval (12 cases × 3 trials)"
+            echo "## User-level eval (15 cases × 3 trials)"
             echo ""
-            echo "\`\`\`"
-            cat .runtime/eval-user/summary-full.txt 2>/dev/null || echo "(no summary)"
-            echo "\`\`\`"
+            echo '```'
+            cat .runtime/promptfoo/eval-nightly/run.log 2>/dev/null || echo "(no summary)"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

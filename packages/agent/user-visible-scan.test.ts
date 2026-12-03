@@ -271,7 +271,8 @@ const WIRING: ReadonlyArray<{
 }> = [
   { file: 'scripts/eval/real/write-loop.ts', fn: 'scanWriteLoopLeaks', expectScan: true, why: 'write-loop 用户级批次入口' },
   { file: 'scripts/eval/real/write-loop-scenarios.ts', fn: 'scanScenarioLeaks', expectScan: true, why: 'write-loop-scenarios 用户级批次入口' },
-  { file: 'scripts/eval/convergence-r1/runner.ts', fn: 'scanTrialLeaks', expectScan: true, why: 'convergence-r1 runner 用户级批次入口' },
+  { file: 'scripts/eval/convergence-r1/runner.ts', fn: '', expectScan: false, why: 'convergence-r1 兼容委托入口（执行与扫描在 run-trial.ts）' },
+  { file: 'scripts/eval/convergence-r1/run-trial.ts', fn: 'scanTrialLeaks', expectScan: true, why: 'convergence-r1 实际执行入口（每 trial 扫描）' },
   { file: 'scripts/eval/wecom-sim/harness.ts', fn: 'scanUserVisibleText', expectScan: true, why: 'wecom-sim 用户可见面每用例守卫（close 时扫描，afterEach 判）' },
   { file: 'scripts/eval/real/live-replay.ts', fn: 'findLiteralHits', requiredArg: 'INTERNAL_WORDS', expectScan: true, why: 'live-replay 既有内部词断言（词表单一来源）' },
   { file: 'scripts/eval/real/write-loop.test.ts', fn: '', expectScan: false, why: 'write-loop 绊线测试（非批次入口，glob 命中）' },

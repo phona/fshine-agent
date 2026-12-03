@@ -28,8 +28,15 @@ export function selectSimCases(cases: readonly SimCase[], raw: string | undefine
 }
 
 /** 返回计划样本数；超过硬停直接抛错（调用方据此在发请求前停下）。 */
-export function assertSampleCap(cases: readonly SimCase[], cap: number = SAMPLE_HARD_CAP): number {
-  const planned = cases.reduce((sum, caseDef) => sum + caseDef.limits.trials, 0);
+export function assertSampleCap(
+  cases: readonly SimCase[],
+  cap: number = SAMPLE_HARD_CAP,
+  trialsOverride?: number,
+): number {
+  if (trialsOverride !== undefined && (!Number.isSafeInteger(trialsOverride) || trialsOverride < 1)) {
+    throw new Error('运行期 trials 必须是正整数');
+  }
+  const planned = cases.reduce((sum, caseDef) => sum + (trialsOverride ?? caseDef.limits.trials), 0);
   if (planned > cap) {
     throw new Error(`样本数 ${planned} 超过预注册硬停 ${cap}（用例 ${cases.map((caseDef) => caseDef.id).join('、')}）；拒绝发请求`);
   }

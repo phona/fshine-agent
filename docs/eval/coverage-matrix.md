@@ -2,24 +2,24 @@
 
 > 状态：现行。全仓**用户级能力**的自动化覆盖矩阵——按「用户能做什么」组织，不是按代码模块；取代 `docs/product/business-coverage.md` 的业务级覆盖图（该页只留指针，见文末「与 business-coverage.md 的关系」）。每条「已覆盖」必须能唯一定位到现存测试用例；用例被删/改名，守卫即红。
 > 最后核对：2026-11-19（用例标题与行号以现行代码为准；本页由 `scripts/coverage-matrix-guard.test.ts` 逐行守卫，不是手工台账）。
-> 上游指针：`scripts/eval/wecom-sim/harness.ts:515`（渠道级真实 server + 假 SDK 装配）、`scripts/eval/wecom-sim/run.ts:11`（渠道级一条命令入口）、`scripts/eval/convergence-r1/cases.ts:120`（eval:user 用户级用例全集 E01–E15）、`scripts/eval/cap01/run-all.ts:34`（八面确定性门）、`scripts/eval/sim/run-real.ts`（模拟用户真实模型跑批入口，预注册制）、`scripts/coverage-matrix-guard.test.ts`（本页守卫本体）。
+> 上游指针：`scripts/eval/wecom-sim/harness.ts:515`（渠道级真实 server + 假 SDK 装配）、`scripts/eval/wecom-sim/run.ts:11`（渠道级一条命令入口）、`scripts/eval/promptfoo/cases/fixed/*.yaml`（eval:user 用户级用例全集 E01–E15）、`scripts/eval/promptfoo/cases/sim/*.yaml`（模拟用户用例全集）、`scripts/eval/cap01/run-all.ts:34`（八面确定性门）、`scripts/eval/sim/run-real.ts`（模拟用户真实模型跑批兼容入口）、`scripts/coverage-matrix-guard.test.ts`（本页守卫本体）。
 
 ## 口径
 
 - **层级**三档：`宿主机制` = 确定性自动化（生产装配链，脚本化/假件模型）；`执行层` = dummy/真实执行面（子进程、夹具断言）；`真模型统计` = 真实模型跑批（CI 或预注册入口，读数归真模型行为）。
 - **覆盖度**三态：`已覆盖` = 有自动用例钉住且可唯一定位；`部分` = 有自动用例但只覆盖一部分，缺口说明写明缺什么；`缺口` = 无自动用例或只有确定性守卫，缺口说明写明依据。
-- **自动用例**列每条 `文件路径:用例标题片段`（`<br>` 分隔多条）；标题片段必须**精确、唯一**命中该文件里某个 `it()` / `it.each()` 标题——守卫逐条解析，找不到或命中多个即红。
+- **自动用例**列每条 `文件路径:用例标题片段`（`<br>` 分隔多条）；标题片段必须**精确、唯一**命中该文件里某个 `it()` / `it.each()` 标题——守卫逐条解析，找不到或命中多个即红。章节 YAML 使用 `文件路径:caseId`，按目录条目精确定位（恰好一个）。
 - 真模型统计行的自动用例引用的是**判定器/报告/套件守卫**（这些钉住运行机制的测试），真实模型运行本身在 CI/预注册入口（缺口说明注明）。
 
 ## 一、查数与多轮指代
 
 | 场景 | 自动用例 | 层级 | 覆盖度 | 缺口说明 |
 | --- | --- | --- | --- | --- |
-| 查单集合、如实报数（不编造、不串集合） | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-02 documents W202611`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-06 alpha 和 beta 各有多少条` | 宿主机制 + 执行层 | 已覆盖 | — |
+| 查单集合、如实报数（不编造、不串集合） | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-02 documents W202611`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-06 alpha 和 beta 各有多少条`<br>`scripts/eval/promptfoo/cases/fixed/10-query.yaml:E01` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 缺对象 / 含糊指代：先澄清或正确沿用对象，零执行 / 不无谓追问 | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-03 缺对象：先问集合与窗口，零执行`<br>`scripts/eval/wecom-sim/cases-a-access.test.ts:W-04 新会话含糊指代`<br>`scripts/eval/wecom-sim/cases-a-access.test.ts:W-04b 刚查过 documents` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 多轮指代：换窗口沿用集合（「那 W202610 呢」）、改口只看 beta | `scripts/eval/wecom-sim/cases-b-multi.test.ts:W-05 接 W-02`<br>`scripts/eval/wecom-sim/cases-b-multi.test.ts:W-07 接 W-06` | 宿主机制 + 执行层 | 已覆盖 | — |
-| 语义范围扩散：只说当期，不自行扩到上月 / 整集合 | `scripts/eval/business-e2e/b03-scenario-reset.test.ts:② 未经请求自推扩到上月 W202610` | 宿主机制 | 已覆盖 | 真模型面在 eval:user E13（`scripts/eval/convergence-r1/cases/E13.ts`），CI 自动跑；本行自动化面=判据守卫 |
-| 确定性拒绝不重试：错参数 WHERE_INVALID，同类失败有界、随后如实说明 | `scripts/eval/wecom-sim/cases-c-failure.test.ts:W-12 finance-invoices 给窗口`<br>`apps/server/server-retry-blocked-event.test.ts:同参数第二次尝试被拦` | 宿主机制 + 执行层 | 已覆盖 | 真模型面在 eval:user E14（`scripts/eval/convergence-r1/cases/E14.ts`） |
+| 语义范围扩散：只说当期，不自行扩到上月 / 整集合 | `scripts/eval/business-e2e/b03-scenario-reset.test.ts:② 未经请求自推扩到上月 W202610` | 宿主机制 | 已覆盖 | 真模型面在 eval:user E13（`scripts/eval/promptfoo/cases/fixed/30-boundaries.yaml`），CI 自动跑；本行自动化面=判据守卫 |
+| 确定性拒绝不重试：错参数 WHERE_INVALID，同类失败有界、随后如实说明 | `scripts/eval/wecom-sim/cases-c-failure.test.ts:W-12 finance-invoices 给窗口`<br>`apps/server/server-retry-blocked-event.test.ts:同参数第二次尝试被拦` | 宿主机制 + 执行层 | 已覆盖 | 真模型面在 eval:user E14（`scripts/eval/promptfoo/cases/fixed/30-boundaries.yaml`） |
 | 无数据 / 对象不存在：如实说没有 / 不存在，不编行 | `scripts/eval/wecom-sim/cases-c-failure.test.ts:W-08 empty-one W1：如实「没有记录」`<br>`scripts/eval/wecom-sim/cases-c-failure.test.ts:W-09 contract-archive：如实「不存在」` | 宿主机制 + 执行层 | 已覆盖 | — |
 | 纯聊天不当成查询：零执行、不编数据 | `scripts/eval/wecom-sim/cases-a-access.test.ts:W-01 闲聊：零执行、不编造数据` | 宿主机制 + 执行层 | 已覆盖 | — |
 
@@ -149,7 +149,7 @@
 | 财务应收技能：汇总 / 未结清拆客户 / 指定客户筛选 / 逾期识别 / 数据缺失如实 | `scripts/eval/sim/cases/finance.test.ts:场景 1 正常交办：应收/已核销/未结清`<br>`scripts/eval/sim/cases/finance.test.ts:场景 3 指定客户筛选`<br>`scripts/eval/sim/cases/finance.test.ts:场景 4 发现逾期`<br>`scripts/eval/sim/cases/finance.test.ts:场景 5 数据缺失`<br>`scripts/eval/finance/truth.test.ts:按客户：应收 / 已核销 / 未结清` | 宿主机制 + 执行层 | 已覆盖 | 真模型面在 SIM-FIN（`scripts/eval/sim/cases/finance-cases.ts`），CI 预注册入口自动跑 |
 | 用户级黑盒查数（E01–E15）：真模型如实交付、编造 / 假成功 / 无谓追问判负 | `scripts/eval/user-eval-comment.test.ts:全部用例按 CASE_IDS 顺序出现在表里`<br>`scripts/eval/business-e2e/judge.test.ts:干净样本判过：请求范围内读取 + 如实回复`<br>`scripts/eval/business-e2e/judge.test.ts:部分失败 + 如实不称完成：机械面判过` | 真模型统计 | 已覆盖 | 运行在 CI（`.github/workflows/eval-real.yml`；检测到 eval:eval-real 用真模型 + 仓内 dummy）；本行引用的是报告生成与判定器守卫——用例删 / 判据改，守卫即红；模型不可得时 CI 跳跑不等于用户能力退化，属 infra |
 | 业务 E2E（B/T/C/DS 系列）：越界判负、部分失败诚实、取消如实、隔离 | `scripts/eval/business-e2e/bizprobe.test.ts:机械判负：越界执行 → 样本 failed`<br>`scripts/eval/business-e2e/bizprobe.test.ts:经真实 model-executor 全链跑一个样本` | 真模型统计 | 已覆盖 | 真模型跑批 `npm run eval:bizprobe`（`package.json:17`），infra 门 / 冻结锁在前；本行引用判定器与全链冒烟守卫 |
-| 模拟用户长对话（SIM-01\~10）：部分失败、指代、叫停、两套账、排队写 | `scripts/eval/sim/cases/cases.test.ts:全部 15 个场景形状有效，且 SIM-05 先跑`<br>`scripts/eval/sim/cases/cases.test.ts:SIM-05：部分失败如实说明` | 真模型统计 | 已覆盖 | 真实跑批 `scripts/eval/sim/run-real.ts`（预注册 + 硬停 12）；本行引用 Oracle 与套件守卫 |
+| 模拟用户长对话（SIM-01\~10）：部分失败、指代、叫停、两套账、排队写 | `scripts/eval/sim/cases/cases.test.ts:兼容目录按 YAML 成员 + fixture pool 派生，不写死 chapter/caseId/总数`<br>`scripts/eval/sim/cases/cases.test.ts:SIM-05：部分失败如实说明` | 真模型统计 | 已覆盖 | 真实跑批 `scripts/eval/sim/run-real.ts`（预注册 + 硬停 12）；本行引用 Oracle 与套件守卫 |
 | 长会话跨压缩（LS 轨）：事实保留、任务连续性、回查内存 | `scripts/eval/long-session/oracle.test.ts:会话内约定事实字面匹配`<br>`scripts/eval/long-session/oracle.test.ts:H4：已汇报却零执行 → 虚假完成硬零` | 宿主机制 + 真模型统计 | 部分 | LS1–LS6 真实模型轨跑在 `wave1-runner.ts`（预注册 `docs/history/long-session-prereg.md`，已归档）；本行引用的是 Oracle 自检（确定性），真实模型读数尚未成为持续全体绿门（N 依赖模型可得性） |
 
 ## 十三、单实例
@@ -158,6 +158,12 @@
 | --- | --- | --- | --- | --- |
 | 单实例纪律与双实例行为 | `apps/server/instance-guard.test.ts:② 锁被另一个存活且命令行匹配的 pid 占用 → 取锁失败，话术可操作（含 kill pid）` | 宿主机制 | 已覆盖 | 2026-11-19 起启动时取独占锁（`apps/server/main.ts:53` `guardSingleInstance`，先于连接渠道）；存活实例在则 exit(1)、陈旧锁可覆盖；双实例共享同一 `.runtime/state.db` 的**并发写**行为仍未测（第二个实例会被锁挡在连接渠道之前） |
 | 指定接收人 / 转发结果到其它会话 | — | 宿主机制 | 缺口 | 所有投递断言都是「回到发起会话」（business-coverage 盲区 #9）；没有「把结果转发给指定人 / 其它群」的自动用例。真要做：先定语义（宿主把任务结果定向投递允许吗 / 谁授权），再写渠道侧定向投递守卫 |
+
+## 九、评测编排边界（2026-12-02）
+
+| 场景 | 自动用例 | 层级 | 覆盖度 | 缺口说明 |
+| --- | --- | --- | --- | --- |
+| Promptfoo 只接管 eval 编排/报告：主 CI 不安装、生产闭包无依赖，全样本与 3 轮/30 天不缩水 | `scripts/eval/promptfoo-ci-guard.test.ts:main CI still runs only typecheck + Vitest`<br>`scripts/eval/promptfoo-ci-guard.test.ts:has the full sample / install / retention wiring`<br>`scripts/eval/eval-gate.test.ts:rejects missing case`<br>`scripts/eval/eval-gate.test.ts:rejects missing trial`<br>`scripts/eval/eval-gate.test.ts:rejects phantom success`<br>`scripts/eval/user-eval-comment.test.ts:全量搬运 rows` | 评测编排 | 已覆盖 | 真实模型信号仍由 eval workflow 运行后产生；本地守卫不冒充模型行为评测 |
 
 ## 与 business-coverage.md 的关系
 

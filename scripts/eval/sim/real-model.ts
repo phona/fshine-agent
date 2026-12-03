@@ -46,7 +46,9 @@ export function createChatModel(input: ChatModelInput): SimModel {
   const url = `${input.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const maxTokens = input.maxTokens ?? DEFAULT_MAX_TOKENS;
   return {
-    async complete(prompt: ModelPrompt): Promise<SimModelCompletion> {
+    async complete(prompt: ModelPrompt, options?: { readonly signal?: AbortSignal }): Promise<SimModelCompletion> {
+      const timeout = AbortSignal.timeout(input.timeoutMs ?? 120_000);
+      const signal = options?.signal === undefined ? timeout : AbortSignal.any([timeout, options.signal]);
       const response = await fetch(url, {
         method: 'POST',
         headers: {
@@ -62,7 +64,7 @@ export function createChatModel(input: ChatModelInput): SimModel {
           max_tokens: maxTokens,
           stream: false,
         }),
-        signal: AbortSignal.timeout(input.timeoutMs ?? 120_000),
+        signal,
       });
       const raw = await response.text();
       if (!response.ok) {

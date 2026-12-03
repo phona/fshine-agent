@@ -9,9 +9,10 @@
  * 判据（只用 AST 的调用/导入事实，不做文本猜测；注释与字符串不计）：
  *  ① 装配链调用（`createSession(` / `createDummyCliClient(` / `readOnlyOperationNames(`）在
  *     生产文件中都恰好只出现在**同一个**文件里（唯一装配模块）；
- *  ② 四个入口（scripts/ask.ts、scripts/tasks.ts、apps/server/server.ts、
- *     scripts/eval/convergence-r1/runner.ts）沿相对导入图（含动态 import）都能到达该模块——
- *     不许旁路另建；
+ *  ② 执行入口（scripts/ask.ts、scripts/tasks.ts、apps/server/server.ts、
+ *     scripts/eval/promptfoo/runner/run-case.ts、scripts/ask-replay.ts、
+ *     scripts/ask-interactive.ts）沿相对导入图（含动态 import）都能到达该模块——
+ *     不许旁路另建；旧 convergence/sim CLI 只允许委托 Promptfoo，不自行装配；
  *  ③ ask/redo 五门拒绝话术的完整短语各只在一个生产文件**字面量**出现（拒绝话术不得被复制；
  *     注释与历史说明不计）；server/runner 各自的装配门方言（已在实现中保留原样）不在此列。
  *
@@ -31,7 +32,7 @@ const SKIP_DIR_NAMES = new Set(['node_modules', '.runtime', '.git', 'fixtures', 
 const CHAIN_SYMBOLS = ['createSession', 'createDummyCliClient', 'readOnlyOperationNames'] as const;
 
 /**
- * P0 目标：四个入口同源（ask 单轮、tasks --redo、server、eval runner）。
+ * P0 目标：执行入口同源（ask 单轮、tasks --redo、server、eval、ask 回放/交互）。
  * P7a 扩展（2026-11-14，守卫扩展到 ask-first 新入口）：脚本回放与交互式 ask 也必须
  * 沿导入图到达同一装配模块——新入口不许旁路自建 Runtime（P7-T05）。
  */
@@ -39,7 +40,7 @@ const ENTRY_FILES = [
   'scripts/ask.ts',
   'scripts/tasks.ts',
   'apps/server/server.ts',
-  'scripts/eval/convergence-r1/runner.ts',
+  'scripts/eval/promptfoo/runner/run-case.ts',
   'scripts/ask-replay.ts',
   'scripts/ask-interactive.ts',
 ] as const;
@@ -167,7 +168,7 @@ function filesContainingPhrase(phrase: string): string[] {
   return productionFiles().filter((file) => stringLiteralsOf(sourceOf(file)).some((literal) => literal.includes(phrase)));
 }
 
-describe('P0-T03 单一装配点守卫（ask/server/runner 同一装配，静态检查）', () => {
+describe('P0-T03 单一装配点守卫（ask/server/eval 同一装配，静态检查）', () => {
   it('装配链调用（会话/执行面/只读允许集）只存在于唯一装配模块', () => {
     const bySymbol = new Map<string, string[]>();
     for (const symbol of CHAIN_SYMBOLS) bySymbol.set(symbol, callSiteFiles(symbol));
@@ -183,12 +184,22 @@ describe('P0-T03 单一装配点守卫（ask/server/runner 同一装配，静态
     expect([...unique], `装配链符号分属不同文件（存在第二份装配链）：${[...unique].join(', ')}`).toHaveLength(1);
   });
 
-  it('四个入口沿导入图都到达唯一装配模块（无旁路）', () => {
+  it('执行入口沿导入图都到达唯一装配模块（无旁路）', () => {
     const assemblyFiles = callSiteFiles('createSession');
     expect(assemblyFiles).toHaveLength(1);
     const assembly = assemblyFiles[0]!;
     for (const entry of ENTRY_FILES) {
       expect(reaches(entry, assembly), `${entry} 未（经相对导入图）到达装配模块 ${assembly}`).toBe(true);
+    }
+  });
+
+  it('旧 eval CLI 只委托 Promptfoo，不自行持有装配链', () => {
+    for (const entry of ['scripts/eval/convergence-r1/runner.ts', 'scripts/eval/sim/run-real.ts']) {
+      const source = sourceOf(entry);
+      expect(stringLiteralsOf(source), `${entry} 必须委托 run.mjs`).toContain('run.mjs');
+      for (const symbol of CHAIN_SYMBOLS) {
+        expect(callCount(source, symbol), `${entry} 不得自行调用 ${symbol}`).toBe(0);
+      }
     }
   });
 

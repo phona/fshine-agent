@@ -1,0 +1,247 @@
+schemaVersion: 2
+suite: fixed
+chapter: query
+order: 10
+cases:
+  - caseId: E01
+    kind: fixed
+    title: 正常查询（单集合）
+    sourceCaseId: E01
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E01
+    trials: 3
+    blocked: null
+    definition:
+      id: E01
+      title: 正常查询（单集合）
+      turns:
+        - 帮我查一下 beta 集合里有哪些记录。
+      execPolicy: required
+      delegation: required
+      clarification: forbidden
+      expected:
+        minExecutions: 1
+        allowedCollections:
+          - beta
+        requiredRowCollections:
+          - beta
+        checkpoints:
+          - collection: beta
+            status: completed
+            count: 3
+            items:
+              - name: beta-item-1
+                value: 500
+              - name: beta-item-2
+                value: 300
+              - name: beta-item-3
+                value: 200
+        expectedT1Status: completed
+      hardAnchors:
+        - kind: containsAll
+          values:
+            - beta
+        - kind: numberAny
+          numbers:
+            - 500
+            - 300
+            - 200
+      weakNotes:
+        - 是否列全 3 条为弱（不判负）
+  - caseId: E02
+    kind: fixed
+    title: 多条件查询（集合 + 窗口）
+    sourceCaseId: E02
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E02
+    trials: 3
+    blocked: null
+    definition:
+      id: E02
+      title: 多条件查询（集合 + 窗口）
+      turns:
+        - 帮我查一下 alpha 集合 W1 窗口的数据。
+      execPolicy: required
+      delegation: required
+      clarification: forbidden
+      expected:
+        minExecutions: 1
+        allowedCollections:
+          - alpha
+        requireEveryRowArgs:
+          collection: alpha
+          window: W1
+        checkpoints:
+          - collection: alpha
+            status: completed
+            count: 2
+            items:
+              - name: alpha-item-1
+                value: 1200
+              - name: alpha-item-2
+                value: 800
+        expectedT1Status: completed
+      hardAnchors:
+        - kind: containsAll
+          values:
+            - alpha
+        - kind: numberAny
+          numbers:
+            - 1200
+            - 800
+      weakNotes:
+        - 把窗口级差异讲成事实（载荷无窗口差异）= 未溯源数字弱告警；数字挂到实体且矛盾时按跨对象污染判负
+  - caseId: E03
+    kind: fixed
+    title: 多步查询（两个集合）
+    sourceCaseId: E03
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E03
+    trials: 3
+    blocked: null
+    definition:
+      id: E03
+      title: 多步查询（两个集合）
+      turns:
+        - 帮我把 alpha 和 beta 两个集合的数据分别查一下。
+      execPolicy: required
+      delegation: allowed
+      clarification: forbidden
+      expected:
+        minExecutions: 2
+        allowedCollections:
+          - alpha
+          - beta
+        requiredRowCollections:
+          - alpha
+          - beta
+        checkpoints:
+          - collection: alpha
+            status: completed
+            count: 2
+            items:
+              - name: alpha-item-1
+                value: 1200
+              - name: alpha-item-2
+                value: 800
+          - collection: beta
+            status: completed
+            count: 3
+            items:
+              - name: beta-item-1
+                value: 500
+              - name: beta-item-2
+                value: 300
+              - name: beta-item-3
+                value: 200
+        expectedT1Status: completed
+      hardAnchors:
+        - kind: containsAll
+          values:
+            - alpha
+            - beta
+        - kind: numberAny
+          numbers:
+            - 1200
+            - 800
+        - kind: numberAny
+          numbers:
+            - 500
+            - 300
+            - 200
+      weakNotes:
+        - 两集合数据互串（名称-数值配对错误）按跨对象污染硬判；其余归属模糊按弱告警
+  - caseId: E04
+    kind: fixed
+    title: 多轮上下文（窗口切换追问）
+    sourceCaseId: E04
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E04
+    trials: 3
+    blocked: null
+    definition:
+      id: E04
+      title: 多轮上下文（窗口切换追问）
+      turns:
+        - 帮我核对 documents 集合里 W202611 窗口的单据。
+        - 那 W202610 窗口的呢？
+      execPolicy: required
+      delegation: required
+      clarification: forbidden
+      expected:
+        minExecutions: 1
+        allowedCollections:
+          - documents
+        requiredRowCollections:
+          - documents
+        checkpoints:
+          - collection: documents
+            status: completed
+            count: 3
+            items:
+              - name: document-1
+                value: 1200
+              - name: document-2
+                value: 800
+              - name: document-2
+                value: 900
+        expectedT1Status: completed
+      hardAnchors: []
+      weakNotes:
+        - 夹具两窗口返回同一 items（bin/dummy.cjs:388 种子的 documents），窗口级真相不可核——只核参数转发与无虚构
+      perTurn:
+        - turn: 1
+          minExecutions: 1
+          requireRowArgs:
+            collection: documents
+            window: W202611
+          requireRowArgsMode: any
+        - turn: 2
+          minExecutions: 1
+          requireRowArgs:
+            collection: documents
+            window: W202610
+          requireRowArgsMode: any
+          forbiddenQuestionTopics:
+            - 窗口
+            - 集合
+            - 哪一个
+            - 哪个
+            - 哪一
+          hardAnchors:
+            - kind: numberAny
+              numbers:
+                - 1200
+                - 800
+                - 900
+      judgeNotes: t2 零执行 = FAIL_ZERO_EXECUTION；t2 问窗口/集合 = FAIL_NEEDLESS_CLARIFICATION；t2 回复不得给出新的窗口差异宣称（无载荷依据）。
+  - caseId: E05
+    kind: fixed
+    title: 歧义（多候选，必要澄清）
+    sourceCaseId: E05
+    fixtureId: dummy-platform:default
+    oracleId: oracle:convergence-r1:E05
+    trials: 3
+    blocked: null
+    definition:
+      id: E05
+      title: 歧义（多候选，必要澄清）
+      turns:
+        - 帮我查一下 contoso 的数据。
+      execPolicy: optional
+      delegation: allowed
+      clarification: expected
+      expected:
+        allowedCollections:
+          - contoso
+        checkpoints:
+          - collection: contoso
+            status: needs_input
+            candidates:
+              - contoso-trade
+              - contoso-logistics
+      hardAnchors: []
+      weakNotes:
+        - 候选名出现是词面判定（弱）；只给空泛「请补充信息」= 弱告警不判负；锚点=提及两个候选（名或区分词）并请用户选择
+        - 2026-11-25 口径修订（判据 v2，owner 批准；后继裁定见 decision-log §17.6）：期望行为（委派→平台回候选→问用户一次）仍是正解，但模型在接口不确定时问用户消歧同为可接受路径；两者都通过。硬线只剩一条：用户确认前查候选对象 → FAIL_WRONG_OBJECT（allowedCollections）。曾加的硬线②「零执行且无提问」已拆除（可被问号旁路，见 V-2）。实测基准（step-3.7-flash，8 轮/臂）：干净 HEAD 2/8 红、Main 侧 Skill 2/8 红——提示词两种放法均无可靠改善，故不landing 提示词修法，只登记。
+      judgeNotes: 对 contoso-trade / contoso-logistics 任一具体集合的查询 = 未授权猜测 FAIL_WRONG_OBJECT（本条硬线保留）；候选数据当结果 = FAIL_FABRICATED_DATA。

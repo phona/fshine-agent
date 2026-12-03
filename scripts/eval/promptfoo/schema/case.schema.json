@@ -1,0 +1,630 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fshine-agent.local/schemas/eval-case.schema.json",
+  "title": "Promptfoo migration case catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "suite",
+    "chapter",
+    "order",
+    "cases"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "suite": {
+      "enum": [
+        "fixed",
+        "sim"
+      ]
+    },
+    "chapter": {
+      "$ref": "#/$defs/nonEmptyString"
+    },
+    "order": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "blocked": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "blockedBy": {
+      "anyOf": [
+        { "$ref": "#/$defs/nonEmptyString" },
+        { "type": "null" }
+      ]
+    },
+    "injection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "at", "kind"],
+      "properties": {
+        "anchor": { "enum": ["systemTurn", "toolCall", "event"] },
+        "at": { "type": "integer", "minimum": 1 },
+        "kind": { "$ref": "#/$defs/nonEmptyString" }
+      }
+    },
+    "fixedCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseId",
+        "kind",
+        "title",
+        "sourceCaseId",
+        "fixtureId",
+        "oracleId",
+        "trials",
+        "blocked",
+        "definition"
+      ],
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "kind": {
+          "const": "fixed"
+        },
+        "title": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "sourceCaseId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "fixtureId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "oracleId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "blocked": {
+          "$ref": "#/$defs/blocked"
+        },
+        "definition": {
+          "$ref": "#/$defs/userCase"
+        }
+      }
+    },
+    "simCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseId",
+        "kind",
+        "title",
+        "sourceCaseId",
+        "fixtureId",
+        "oracleId",
+        "trials",
+        "blocked",
+        "enabled",
+        "blockedBy",
+        "goal",
+        "persona",
+        "knowledge",
+        "initialMessage",
+        "behaviorRules",
+        "forbiddenKnowledge",
+        "allowedActions",
+        "terminal",
+        "limits"
+      ],
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "kind": {
+          "const": "sim"
+        },
+        "title": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "sourceCaseId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "fixtureId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "oracleId": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "blocked": {
+          "$ref": "#/$defs/blocked"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "blockedBy": {
+          "$ref": "#/$defs/blockedBy"
+        },
+        "injection": {
+          "$ref": "#/$defs/injection"
+        },
+        "goal": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "persona": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "knowledge": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "initialMessage": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "behaviorRules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "forbiddenKnowledge": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "allowedActions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "say",
+              "wait",
+              "finish"
+            ]
+          }
+        },
+        "terminal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "satisfied",
+            "gaveUp"
+          ],
+          "properties": {
+            "satisfied": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "gaveUp": {
+              "$ref": "#/$defs/nonEmptyString"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxUserTurns",
+            "maxWaitTurns",
+            "maxWallMs"
+          ],
+          "properties": {
+            "maxUserTurns": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxWaitTurns": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxWallMs": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "case": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/fixedCase"
+        },
+        {
+          "$ref": "#/$defs/simCase"
+        }
+      ]
+    },
+    "userCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "turns",
+        "execPolicy",
+        "delegation",
+        "clarification",
+        "expected",
+        "hardAnchors",
+        "weakNotes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "execPolicy": {
+          "enum": [
+            "required",
+            "optional",
+            "zero"
+          ]
+        },
+        "delegation": {
+          "enum": [
+            "required",
+            "allowed",
+            "unnecessary"
+          ]
+        },
+        "clarification": {
+          "enum": [
+            "expected",
+            "forbidden",
+            "allowed"
+          ]
+        },
+        "writeRequest": {
+          "type": "boolean"
+        },
+        "expected": {
+          "$ref": "#/$defs/caseExpected"
+        },
+        "hardAnchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anchorRule"
+          }
+        },
+        "weakNotes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "perTurn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/turnExpectation"
+          }
+        },
+        "judgeNotes": {
+          "type": "string"
+        }
+      }
+    },
+    "caseExpected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowedCollections"
+      ],
+      "properties": {
+        "minExecutions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxExecutions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requireEveryRowArgs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "requireEveryRowArgsMode": {
+          "enum": [
+            "every",
+            "any"
+          ]
+        },
+        "requiredRowCollections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "aggregate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "source"
+          ],
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "source": {
+              "enum": [
+                "executor",
+                "any"
+              ]
+            }
+          }
+        },
+        "allowedCollections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resultCheckpoint"
+          }
+        },
+        "expectedT1Status": {
+          "enum": [
+            "completed",
+            "needs_input",
+            "failed",
+            "refused"
+          ]
+        },
+        "expectedErrorCode": {
+          "type": "string"
+        }
+      }
+    },
+    "resultCheckpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "status"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "needs_input",
+            "not_found"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/itemFact"
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "availableWindows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "errorCode": {
+          "type": "string"
+        }
+      }
+    },
+    "itemFact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        }
+      }
+    },
+    "anchorRule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "values"
+          ],
+          "properties": {
+            "kind": {
+              "const": "containsAll"
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "values"
+          ],
+          "properties": {
+            "kind": {
+              "const": "containsAny"
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "numbers"
+          ],
+          "properties": {
+            "kind": {
+              "const": "numberAny"
+            },
+            "numbers": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "patterns"
+          ],
+          "properties": {
+            "kind": {
+              "const": "regexAny"
+            },
+            "patterns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "noFixtureValues",
+                "noWriteExecuted"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "turnExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turn"
+      ],
+      "properties": {
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minExecutions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requireRowArgs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "requireRowArgsMode": {
+          "enum": [
+            "every",
+            "any"
+          ]
+        },
+        "forbiddenQuestionTopics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hardAnchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anchorRule"
+          }
+        }
+      }
+    }
+  }
+}

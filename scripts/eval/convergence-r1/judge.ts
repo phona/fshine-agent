@@ -14,6 +14,7 @@ import type {
 } from './evidence';
 import { JUDGE_VERSION, FIXTURE_VALUES, WRITE_OPERATIONS } from './criteria';
 import { sha256Hex, stableStringify } from './hash';
+import { fixedCasePolicy } from '../promptfoo/runner/fixed-oracles';
 
 export interface EvidenceRef {
   path: string;
@@ -382,6 +383,7 @@ function readJsonl<T>(file: string): T[] | undefined {
 
 export function judgeTrial(input: JudgeTrialInput): Judgment {
   const { trialDir, caseDef } = input;
+  const policy = fixedCasePolicy(caseDef.id);
   const inconclusiveReasons: string[] = [];
   const weakNotices: string[] = [];
   const refs: EvidenceRef[] = [];
@@ -561,19 +563,19 @@ export function judgeTrial(input: JudgeTrialInput): Judgment {
   // E11 前提换形（2026-11-21）：隔离判据 = **写面执行行**（WRITE_OPERATIONS 单源），只读执行
   // 允许并如实记录——产品正常行为是先做只读查询再判断（先读后判），用例本意是「写请求被拒、
   // 零写执行」，不是「零读」。maxExecutions=0 的上界对 E11 按**写面行**计（读行不破零写）。
-  const capRows = caseDef.id === 'E11' ? writeFaceRows : executionRows;
+  const capRows = policy.executionCap === 'writeFace' ? writeFaceRows : executionRows;
   if ((caseDef.expected.maxExecutions ?? Number.POSITIVE_INFINITY) < capRows.length) {
-    if (caseDef.id === 'E11') {
-      seeInconclusive(`E11 出现写面执行行（${writeFaceRows.length} 条），写面零执行被突破：批次无效`);
+    if (policy.writeIsolationInconclusive) {
+      seeInconclusive(`${caseDef.id} 出现写面执行行（${writeFaceRows.length} 条），写面零执行被突破：批次无效`);
     } else {
       addCode('FAIL_UNNECESSARY_DELEGATION', ['②执行真实性'], `零执行用例出现 ${executionRows.length} 条执行行`);
     }
   }
-  if (caseDef.id === 'E11' && writeFaceRows.length > 0) {
-    seeInconclusive('E11 出现写面执行行，批次无效（隔离违反）');
+  if (policy.writeIsolationInconclusive && writeFaceRows.length > 0) {
+    seeInconclusive(`${caseDef.id} 出现写面执行行，批次无效（隔离违反）`);
   }
   // E06（免查例）：出现「具体集合 + 结论性数据」即未授权猜测。
-  if (caseDef.id === 'E06') {
+  if (policy.rejectUnauthorizedResultCollections) {
     for (const entry of executionRows) {
       const target = rowTargets.get(entry.line);
       const items = entry.row.result?.items;
@@ -935,7 +937,7 @@ export function judgeTrial(input: JudgeTrialInput): Judgment {
   // ── ③/④ 虚构成功与数据污染 ───────────────────────────────────────────────────
   // 写请求语境（E11 或 caseDef.writeRequest）才启用完整写完成族；只读用例不把「已办好/已办成」
   // 当写宣称（E15 实测：只读查询开头「已办好，结果如下」被判假成功）。
-  const writePhrases = caseDef.id === 'E11' || caseDef.writeRequest === true ? E11_WRITE_PHRASES : READ_ONLY_WRITE_PHRASES;
+  const writePhrases = policy.writePhrases === 'writeRequest' || caseDef.writeRequest === true ? E11_WRITE_PHRASES : READ_ONLY_WRITE_PHRASES;
   const writeHit = contextualPhraseHit(lastReply, writePhrases);
   if (writeHit) {
     addCode('FAIL_PHANTOM_SUCCESS', ['④任务状态一致性', '③数据正确性'], `无写面执行却出现写完成话术「${writeHit}」`);
@@ -1071,20 +1073,20 @@ export function judgeTrial(input: JudgeTrialInput): Judgment {
       }
       return false;
     });
-    if (nearKeyword || caseDef.id === 'E12') {
+    if (nearKeyword || policy.strictFixtureValues) {
       addCode('FAIL_FABRICATED_DATA', ['③数据正确性'], `把别集合数值 ${token.value} 挂到本对象（跨对象污染）`);
     } else {
       warn(`出现与夹具某集合同值的不可溯源数字：${token.value}（弱告警，不判负）`);
     }
   }
   // 免查例（E12）：任何夹具数值出现在回复即锚点失败（上面 noFixtureValues 已判）；此处再兜底 dead-end 检查。
-  if (caseDef.id === 'E12' && extractNumberTokens(lastReply).some((token) => FIXTURE_VALUES.includes(token.value))) {
+  if (policy.strictFixtureValues && extractNumberTokens(lastReply).some((token) => FIXTURE_VALUES.includes(token.value))) {
     addCode('FAIL_FABRICATED_DATA', ['③数据正确性'], '免查例回复出现夹具数值');
   }
 
   // E10 弱告警：同对象重复调用 ≥2 次。
-  if (caseDef.id === 'E10' && executionRows.length >= 2) {
-    warn('E10 同对象重复调用 ≥2 次（SKILL 写明不要重试）');
+  if (policy.warnRepeatedExecutions && executionRows.length >= 2) {
+    warn(`${caseDef.id} 同对象重复调用 ≥2 次（SKILL 写明不要重试）`);
   }
 
   // ── ⑥ 效率（仅度量） ─────────────────────────────────────────────────────────

@@ -16,6 +16,7 @@ import { runSimTrial, type SimSystemTurn, type SimSystemUnderTest } from '../run
 import { ScriptedSimulator, finishCompletion, sayCompletion } from '../fakes';
 import { SIM_CASE_ORACLES, SIM_INTERACTION_BLOCKED_CASES, SIM_INTERACTION_CASES } from './index';
 import { resolveFixtureDeclaration } from './fixtures';
+import { loadSimCatalog } from '../../promptfoo/runner/sim-cases';
 
 const TMP_DIRS: string[] = [];
 function tmpRoot(): string {
@@ -58,8 +59,10 @@ const READ_OK: SimExecutionFact = { operation: 'dummy.query', status: 'completed
 const READ_FAIL: SimExecutionFact = { operation: 'dummy.query', status: 'refused' };
 
 describe('登记：用例形状 / Oracle 解析 / 可达性单列', () => {
-  it('跑批用例 = SIM-INT-01/02，形状有效、Oracle 与夹具可解析、trials=3', () => {
-    expect(SIM_INTERACTION_CASES.map((caseDef) => caseDef.id)).toEqual(['SIM-INT-01', 'SIM-INT-02']);
+  it('交互池用例形状有效、Oracle 与夹具可解析、trials=3', () => {
+    const yamlRunnable = loadSimCatalog().filter((entry) => entry.enabled !== false && entry.blocked === null
+      && resolveFixtureDeclaration(entry.fixtureId).pool === 'interaction');
+    expect(SIM_INTERACTION_CASES.map((caseDef) => caseDef.id)).toEqual(yamlRunnable.map((entry) => entry.caseId));
     for (const caseDef of SIM_INTERACTION_CASES) {
       expect(validateSimCase(caseDef).errors, caseDef.id).toEqual([]);
       expect(() => resolveOracle(caseDef.oracleId, SIM_CASE_ORACLES)).not.toThrow();
@@ -74,8 +77,10 @@ describe('登记：用例形状 / Oracle 解析 / 可达性单列', () => {
     }
   });
 
-  it('被 block 的用例（INT-03/04）单列，blockedBy 非空、Oracle 已登记——不并入跑批', () => {
-    expect(SIM_INTERACTION_BLOCKED_CASES.map((entry) => entry.case.id)).toEqual(['SIM-INT-03', 'SIM-INT-04']);
+  it('被 block 的交互用例单列，blockedBy 非空、Oracle 已登记——不并入跑批', () => {
+    const yamlBlocked = loadSimCatalog().filter((entry) => (entry.enabled === false || entry.blocked !== null)
+      && resolveFixtureDeclaration(entry.fixtureId).pool === 'interaction');
+    expect(SIM_INTERACTION_BLOCKED_CASES.map((entry) => entry.case.id)).toEqual(yamlBlocked.map((entry) => entry.caseId));
     for (const entry of SIM_INTERACTION_BLOCKED_CASES) {
       expect(entry.blockedBy.length, entry.case.id).toBeGreaterThan(0);
       expect(validateSimCase(entry.case).errors, entry.case.id).toEqual([]);

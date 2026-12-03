@@ -32,6 +32,12 @@ describe('跑批选样（SIM_CASES_ONLY + 样本硬停）', () => {
     expect(() => assertSampleCap(four, 11)).toThrow(/硬停 11/);
   });
 
+  it('运行期 trials 覆盖也计入硬停，不能绕开预注册上限', () => {
+    const two = ['SIM-05', 'SIM-01'].map((id) => SIM_READ_CASES.find((c) => c.id === id)!);
+    expect(assertSampleCap(two, SAMPLE_HARD_CAP, 6)).toBe(12);
+    expect(() => assertSampleCap(two, SAMPLE_HARD_CAP, 7)).toThrow(/样本数 14 超过预注册硬停 12/);
+  });
+
   it('硬停常数为预注册冻结值 12', () => {
     expect(SAMPLE_HARD_CAP).toBe(12);
   });

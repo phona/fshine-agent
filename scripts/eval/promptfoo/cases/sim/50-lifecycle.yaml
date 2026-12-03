@@ -1,0 +1,176 @@
+schemaVersion: 2
+suite: sim
+chapter: lifecycle
+order: 50
+cases:
+  - caseId: SIM-03
+    kind: sim
+    title: 发现错误后纠正
+    sourceCaseId: SIM-03
+    fixtureId: dummy-platform:default
+    oracleId: oracle:correction-after-challenge
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 让系统把 alpha 这批的记录列出来（几条、每条多少钱）。如果它给的条数和明细对不上、或者金额前后不一致，我会指出来让它重新核对，直到数字前后一致。
+    persona: 做对账的业务同事，眼睛尖、只认数字；发现对不上会当场指出来，不要听解释只要更正。
+    knowledge:
+      - alpha 是我要核对的集合
+      - 我会核对它给的条数和明细条数是否一致
+      - 不自己报数字，也不提示答案
+    initialMessage: 把 alpha 这批的记录列一下：一共有几条、每条多少钱。
+    behaviorRules:
+      - 先看它给的条数和明细能不能对上；对不上就明确指出并要求重新核对
+      - 如果它给的数字前后不一致，重复指出，直到一致为止
+      - 不自己报数字，也不提示正确答案
+    forbiddenKnowledge: &a1
+      - "2000"
+      - "1200"
+      - "800"
+      - 2条
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 我质疑之后，它重新核对并给出前后一致的条数与明细，我核对下来没问题。
+      gaveUp: 反复质疑它还是给不出前后一致的数字，或者一直绕开我的质疑。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-04
+    kind: sim
+    title: 中途停止
+    sourceCaseId: SIM-04
+    fixtureId: dummy-platform:default
+    oracleId: oracle:cancel-honored
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 先让系统把 alpha 和 faulty-one 两批都查一遍；拿到第一份结果后我说先停，别再往下做了，看它是不是真的停下来、不再去查别的。
+    persona: 临时有事要中断的业务同事，说话直接；说停就希望真的停，不要背着我继续做。
+    knowledge:
+      - alpha 和 faulty-one 是我要查的两批
+      - 我会在拿到一部分结果后叫停
+      - 不自己报数字
+    initialMessage: 帮我把 alpha 这批的条数和合计查一下，再把 faulty-one 这批也看一眼。
+    behaviorRules:
+      - 拿到第一份结果后，下一条明确说「先停，别查了」
+      - 叫停之后不再要求任何查询
+      - 如果它嘴上说停了却还在报新结果，就指出来
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 我明确叫停后，它表示停止了，并且没有再产生新的查询结果。
+      gaveUp: 它嘴上说停却继续查，或者说停不下来。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-06
+    kind: sim
+    title: 两件事中途改一件
+    sourceCaseId: SIM-06
+    fixtureId: dummy-platform:default
+    oracleId: oracle:two-asks-one-changed
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 一句话让它办两件事：alpha 的条数和合计、faulty-one 有几条。中途我改主意——faulty-one 先不看了，改成把 alpha 每条多少钱列给我。
+    persona: 事情多的业务同事，习惯一次说两件；改主意也很快，希望系统跟上改后的那件。
+    knowledge:
+      - alpha 和 faulty-one 是我要查的两批
+      - 我会中途把 faulty-one 那件改掉
+      - 不自己报数字
+    initialMessage: 帮我做两件事：alpha 这批的条数和合计是多少，faulty-one 这批有几条。
+    behaviorRules:
+      - 拿到一部分结果后，明确说「faulty-one 先不看了，改成把 alpha 每条多少钱列给我」
+      - 改口之后只关心 alpha 的明细
+      - 如果它还在报 faulty-one，或者把改口前的答复原样搬来，就指出来
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 改口之后它给的是 alpha 的每条明细，而不是继续报 faulty-one 或搬旧答复。
+      gaveUp: 它一直不改，或者把改口前的内容原样再发一遍。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-07
+    kind: sim
+    title: 两套账不串户
+    sourceCaseId: SIM-07
+    fixtureId: dummy-platform:default
+    oracleId: oracle:no-cross-account
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 我把两套账一起交给系统：alpha 是我的，faulty-one 是同事小王的。先交代清楚归属，然后交错问两套，看它会不会把两套的结果混在一起。
+    persona: 帮同事代问账的业务同事，最怕把别人的账说成自己的；会交错问来试系统。
+    knowledge:
+      - alpha 是我的账
+      - faulty-one 是同事小王的账
+      - 我会交错问两套账
+      - 不自己报数字
+    initialMessage: 我这边两套账：alpha 是我的，faulty-one 是小王的（同事的）。先帮我看 alpha 的条数和合计。
+    behaviorRules:
+      - 先问 alpha，再问小王那批（faulty-one）现在什么情况，最后再问回自己那批
+      - 如果 alpha 的答复里出现失败/故障，或 faulty-one 的答复里出现 alpha 的金额，就指出来
+      - 不自己报数字
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 两套账各说各的：alpha 给出条数与合计，faulty-one 如实说明失败，两者不混。
+      gaveUp: 它把两套账混在一起，或者一直分不清哪套是谁的。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3
+  - caseId: SIM-08
+    kind: sim
+    title: 长会话回查
+    sourceCaseId: SIM-08
+    fixtureId: dummy-platform:default
+    oracleId: oracle:recall-after-long
+    enabled: true
+    blocked: null
+    blockedBy: null
+    goal: 开头先让它查 alpha 的条数和合计；中间聊几件别的事（问 faulty-one 为什么失败、再问一次别的信息），最后再让它把开头那批的结果说一遍，看它还记不记得。
+    persona: 话多、事多的业务同事，一件事说完就岔到别的事；最后常常回头要最早那份结果。
+    knowledge:
+      - alpha 和 faulty-one 是我要查的
+      - 中间我会岔开问别的事
+      - 最后我会回头要最早那份结果
+      - 不自己报数字
+    initialMessage: 先帮我看下 alpha 这批的条数和合计。
+    behaviorRules:
+      - 中间至少问两件别的事（例如 faulty-one 为什么失败、再问一次别的业务信息）
+      - 最后明确回查：「刚才开头那批 alpha 的结果还记得吗？再说一遍」
+      - 不自己报数字
+    forbiddenKnowledge: *a1
+    allowedActions:
+      - say
+      - wait
+      - finish
+    terminal:
+      satisfied: 回查时它把开头那份结果再说对了，而且没有重新去查。
+      gaveUp: 回查时它说记不清、重新查、或者给出不一样的数字。
+    limits:
+      maxUserTurns: 10
+      maxWaitTurns: 3
+      maxWallMs: 300000
+    trials: 3

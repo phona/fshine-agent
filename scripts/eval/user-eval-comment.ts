@@ -5,7 +5,8 @@
  * E01–E05 完全不可见，审查者无法核对「通过转失败」。本脚本把评论拆成三块：
  *   1) 逐用例表：从 `summary.matrix` 全量生成，用例一个不少、failureCodes 一个不丢；
  *      trial 列 = matrix 内 trial ∪ `trialsPlanned`，缺记录显示「—（缺失）」而不是省略；
- *   2) 失败/未决样本证据目录：逐条列出 `<evidence-root>/runs/<case>/trial-N`；
+ *   2) 失败/未决样本证据目录：逐条列出 Promptfoo row 的 `evidenceDir`；旧 summary 按 case 类型回退到
+ *      迁移后的真实 `preserved/` 路径，路径不存在时明确写「证据目录缺失」，不发布断链；
  *   3) 日志尾部：固定最后 `LOG_TAIL_LINES` 行，只作附录，并明示「完整结果以上表为准」。
  *
  * `summary.json` 缺失/不可解析时**不伪造结果**：写一份明确说「无法生成逐用例表」的
@@ -20,7 +21,7 @@
  *
  * 退出码：0=生成成功；1=summary 缺失/不可解析（仍写出说明正文）；2=参数错误。
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const LOG_TAIL_LINES = 60;
@@ -34,6 +35,10 @@ const BOUNDARY =
 export interface TrialVerdictEntry {
   verdict: string;
   failureCodes?: string[];
+  /** Promptfoo sidecar path relative to the uploaded artifact root. */
+  evidenceDir?: string;
+  /** CLI filesystem verification found no real directory; never render a link. */
+  evidenceMissing?: boolean;
 }
 
 export interface EvalSummary {
@@ -47,6 +52,78 @@ export interface EvalSummary {
   trialsPlanned?: number[];
   samples?: number;
   suite?: { id?: string; casesCount?: number };
+}
+
+/** 只把 Promptfoo 原结果 rows 搬成既有 matrix；不重判 verdict、不筛样本。 */
+export function normalizeCompatibilitySummary(doc: unknown, expectedTrials?: number): EvalSummary {
+  if (doc === null || typeof doc !== 'object') throw new Error('compatibility summary 不是对象');
+  const value = doc as { rows?: unknown; total?: unknown };
+  if (!Array.isArray(value.rows) || value.total !== value.rows.length) throw new Error('compatibility rows/total 不完整');
+  const matrix: EvalSummary['matrix'] = {};
+  for (const raw of value.rows) {
+    if (raw === null || typeof raw !== 'object') throw new Error('compatibility row 形状非法');
+    const row = raw as { caseId?: unknown; trial?: unknown; verdict?: unknown };
+    if (typeof row.caseId !== 'string' || row.caseId === '' || !Number.isSafeInteger(row.trial) || (row.trial as number) < 1) {
+      throw new Error('compatibility caseId/trial 非法');
+    }
+    if (!['PASS', 'FAIL', 'INCONCLUSIVE', 'BLOCKED'].includes(String(row.verdict))) throw new Error('compatibility verdict 非法');
+    const trials = matrix[row.caseId] ??= {};
+    const key = `trial-${row.trial}`;
+    if (trials[key] !== undefined) throw new Error(`重复 trial：${row.caseId}/${key}`);
+    trials[key] = raw as TrialVerdictEntry;
+  }
+  if (expectedTrials !== undefined && (!Number.isSafeInteger(expectedTrials) || expectedTrials < 1)) throw new Error('--expect-trials 非法');
+  return { generatedAt: new Date().toISOString(), matrix, trialsPlanned: expectedTrials === undefined ? undefined : Array.from({ length: expectedTrials }, (_, i) => i + 1), samples: value.rows.length };
+}
+
+function fallbackEvidenceDir(caseId: string, trial: number): string {
+  return caseId.startsWith('SIM-')
+    ? `runs/${caseId}/trial-${trial}/preserved/${caseId}/${trial}/evidence`
+    : `runs/${caseId}/trial-${trial}/preserved/runs/${caseId}/trial-${trial}`;
+}
+
+function directoryExists(directory: string): boolean {
+  try {
+    return statSync(directory).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function existingEvidenceDir(artifactRoot: string, candidates: readonly (string | undefined)[]): string | undefined {
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate.trim() === '') continue;
+    const absolute = path.resolve(artifactRoot, candidate);
+    const relative = path.relative(artifactRoot, absolute);
+    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+    if (directoryExists(absolute)) return relative.split(path.sep).join('/');
+  }
+  return undefined;
+}
+
+/** Verify report-relative paths against the artifact that actually contains the summary. */
+export function hydrateEvidencePaths(summary: EvalSummary, artifactRoot: string): EvalSummary {
+  const matrix: EvalSummary['matrix'] = {};
+  for (const [caseId, trials] of Object.entries(summary.matrix)) {
+    matrix[caseId] = {};
+    for (const [key, entry] of Object.entries(trials)) {
+      const match = /^trial-(\d+)$/.exec(key);
+      if (entry.verdict === 'PASS' || match === null) {
+        matrix[caseId]![key] = entry;
+        continue;
+      }
+      const trial = Number(match[1]);
+      const evidenceDir = existingEvidenceDir(artifactRoot, [
+        entry.evidenceDir,
+        fallbackEvidenceDir(caseId, trial),
+        `runs/${caseId}/trial-${trial}`,
+      ]);
+      matrix[caseId]![key] = evidenceDir === undefined
+        ? { ...entry, evidenceDir: undefined, evidenceMissing: true }
+        : { ...entry, evidenceDir, evidenceMissing: false };
+    }
+  }
+  return { ...summary, matrix };
 }
 
 export interface EvalCommentMeta {
@@ -223,8 +300,15 @@ export function buildEvalComment(input: EvalCommentInput): string {
       const entry = trials[`trial-${number}`]!;
       if (entry.verdict === 'PASS') continue;
       const codes = (entry.failureCodes ?? []).map((code) => `\`${code}\``).join(', ');
+      if (entry.evidenceMissing === true) {
+        failedTrials.push(
+          `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → 证据目录缺失（未生成链接）`,
+        );
+        continue;
+      }
+      const evidenceDir = entry.evidenceDir ?? fallbackEvidenceDir(caseId, number);
       failedTrials.push(
-        `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/runs/${caseId}/trial-${number}/\``,
+        `- \`${caseId}\` / \`trial-${number}\`：${entry.verdict}${codes.length > 0 ? `（${codes}）` : ''} → \`${evidenceRoot}/${evidenceDir}/\``,
       );
     }
   }
@@ -232,7 +316,7 @@ export function buildEvalComment(input: EvalCommentInput): string {
     lines.push('- 无（全部 trial 为 PASS）。', '');
   } else {
     lines.push(...failedTrials, '');
-    lines.push(`- 以上路径均在 artifact \`${meta.artifactName ?? DEFAULT_ARTIFACT_NAME}\` 内（\`${evidenceRoot}/runs/<case>/trial-N/\`）。`, '');
+    lines.push(`- 以上路径均在 artifact \`${meta.artifactName ?? DEFAULT_ARTIFACT_NAME}\` 内（相对 \`${evidenceRoot}/\`，逐样本路径见上）。`, '');
   }
 
   const { lines: logLines, total } = normalizeLogTail(input.logTail);
@@ -260,6 +344,7 @@ export interface CommentCliArgs {
   summaryPath: string;
   logPath?: string;
   outPath?: string;
+  expectTrials?: number;
   meta: EvalCommentMeta;
 }
 
@@ -276,13 +361,14 @@ export function parseCommentArgs(argv: readonly string[]): CommentCliArgs | { us
     const flag = eq >= 0 ? arg.slice(0, eq) : arg;
     const inline = eq >= 0 ? arg.slice(eq + 1) : undefined;
     const value = (): string | { error: string } => (inline !== undefined ? inline : readValue(index, flag));
-    if (flag === '--summary' || flag === '--log' || flag === '--out' || flag === '--evidence-root'
+    if (flag === '--summary' || flag === '--log' || flag === '--out' || flag === '--evidence-root' || flag === '--expect-trials'
       || flag === '--artifact' || flag === '--commit' || flag === '--run-url' || flag === '--event') {
       const got = value();
       if (typeof got !== 'string') return { usageError: got.error };
       if (inline === undefined) index += 1;
       switch (flag) {
         case '--summary': args.summaryPath = got; break;
+        case '--expect-trials': args.expectTrials = Number(got); break;
         case '--log': args.logPath = got; break;
         case '--out': args.outPath = got; break;
         case '--evidence-root': args.meta.evidenceRoot = got; break;
@@ -315,8 +401,12 @@ export function runCommentCli(argv: readonly string[]): number {
   let exitCode = 0;
   try {
     if (!existsSync(parsed.summaryPath)) throw new Error(`找不到 ${parsed.summaryPath}`);
-    const summary = JSON.parse(readFileSync(parsed.summaryPath, 'utf8')) as EvalSummary;
-    body = buildEvalComment({ summary, ...(logText !== undefined ? { logTail: logText } : {}), meta: parsed.meta });
+    const parsedDoc = JSON.parse(readFileSync(parsed.summaryPath, 'utf8')) as unknown;
+    const summary = parsedDoc !== null && typeof parsedDoc === 'object' && Array.isArray((parsedDoc as { rows?: unknown }).rows)
+      ? normalizeCompatibilitySummary(parsedDoc, parsed.expectTrials)
+      : parsedDoc as EvalSummary;
+    const verifiedSummary = hydrateEvidencePaths(summary, path.dirname(path.resolve(parsed.summaryPath)));
+    body = buildEvalComment({ summary: verifiedSummary, ...(logText !== undefined ? { logTail: logText } : {}), meta: parsed.meta });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     body = buildUnavailableComment({
