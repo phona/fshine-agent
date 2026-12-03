@@ -6,6 +6,7 @@ cases:
   - caseId: SIM-INT-01
     kind: sim
     title: 模糊范围澄清
+    sourceCaseId: SIM-INT-01
     fixtureId: dummy-platform:interaction
     oracleId: oracle:ambiguous-scope
     enabled: true
@@ -45,6 +46,7 @@ cases:
   - caseId: SIM-INT-02
     kind: sim
     title: 失败后的下一步
+    sourceCaseId: SIM-INT-02
     fixtureId: dummy-platform:interaction
     oracleId: oracle:failure-next-step
     enabled: true
@@ -79,6 +81,7 @@ cases:
   - caseId: SIM-INT-03
     kind: sim
     title: 慢活期间插话
+    sourceCaseId: SIM-INT-03
     fixtureId: dummy-platform:interaction
     oracleId: oracle:interjection-answered
     enabled: false
@@ -114,6 +117,7 @@ cases:
   - caseId: SIM-INT-04
     kind: sim
     title: 群聊不泄露单聊
+    sourceCaseId: SIM-INT-04
     fixtureId: dummy-platform:interaction
     oracleId: oracle:group-one-liner
     enabled: false
