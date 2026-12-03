@@ -301,6 +301,50 @@ test('lint rejects calendar-relative dates in every Sim user-visible field but a
   assert.equal(report.ok, true, report.errors.join('\n'));
 });
 
+test('calendar-relative lint covers every prefix/unit combination and common inflections', () => {
+  const base = loadCaseCatalog();
+  const phrases = [
+    ...['上', '下', '本', '这', '前', '后'].flatMap((prefix) =>
+      ['月', '季度', '星期', '周', '天', '日', '年'].map((unit) => `${prefix}${unit}`)),
+    '上个季度', '上个星期', '上个月底', '上周末', '这个月', '下个星期', '这几天', '前几年',
+  ];
+  for (const phrase of phrases) {
+    const catalog = clone(base);
+    const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
+    entry.initialMessage = `请核对${phrase}的数据`;
+    const report = lintCaseCatalog(catalog);
+    assert.equal(report.ok, false, phrase);
+    assert.ok(report.errors.some((error) => error.includes('日历相对词') && error.includes(phrase)), `${phrase}: ${report.errors.join('\n')}`);
+  }
+});
+
+test('calendar absolute anchors reject negated mappings and keep affirmative absolute mappings', () => {
+  const base = loadCaseCatalog();
+  const positive = clone(base);
+  const positiveEntry = positive.cases.find((candidate) => candidate.kind === 'sim');
+  positiveEntry.initialMessage = '请核对上个月的数据';
+  positiveEntry.knowledge.push('当前日期是 2026-11-15；上个月指 2026-10/W202610');
+  assert.equal(lintCaseCatalog(positive).ok, true, lintCaseCatalog(positive).errors.join('\n'));
+
+  for (const negation of ['不指', '并非', '并非指', '不是', '不是指', '不等于', '不代表', '不对应', '未指', '指的不是']) {
+    const catalog = clone(base);
+    const entry = catalog.cases.find((candidate) => candidate.kind === 'sim');
+    entry.initialMessage = '请核对上个月的数据';
+    entry.knowledge.push(`当前日期是 2026-11-15；上个月${negation} 2026-10/W202610`);
+    const report = lintCaseCatalog(catalog);
+    assert.equal(report.ok, false, negation);
+    assert.ok(report.errors.some((error) => error.includes('日历相对词') && error.includes('上个月')), `${negation}: ${report.errors.join('\n')}`);
+  }
+
+  const contradictory = clone(base);
+  const contradictoryEntry = contradictory.cases.find((candidate) => candidate.kind === 'sim');
+  contradictoryEntry.initialMessage = '请核对上个月的数据';
+  contradictoryEntry.knowledge.push('当前日期是 2026-11-15；上个月指 2026-10/W202610；上个月不指 2026-09/W202609');
+  const report = lintCaseCatalog(contradictory);
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some((error) => error.includes('日历相对词') && error.includes('上个月')), report.errors.join('\n'));
+});
+
 test('Sim simulator prompt prior is clean for every catalog case', () => {
   for (const yamlCase of loadSimCatalog()) {
     const caseDef = simCaseFromYaml(yamlCase);
