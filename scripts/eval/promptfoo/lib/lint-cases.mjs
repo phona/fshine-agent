@@ -71,7 +71,7 @@ function lintFixedDefinition(definition, label, errors) {
 }
 
 // 日历词会随执行日期漂移；只检查格式，不判断语义。对话相对时间（刚才/之前）不在此列。
-const CALENDAR_RELATIVE_PATTERN = /上(?:个)?月底?|本月|这个月|今天|昨天|明天|最近一个月/g;
+const CALENDAR_RELATIVE_PATTERN = /大前天|大后天|上个月底|上个月|上周末|上月底|上月|上周|这个月底|这个月|本月|这周末|这周|本周|今天|昨天|明天|前天|后天|下个星期|下星期|下周末|下周|下个月底|下个月|下月底|下月|最近一个月|最近一周|最近七天|近一个月|近一周|月初|月中|月底|月末|周末/g;
 
 function lintSimCalendarFields(caseDef, label, errors) {
   const fields = [
