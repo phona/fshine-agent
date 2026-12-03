@@ -6,6 +6,7 @@ cases:
   - caseId: SIM-09
     kind: sim
     title: 重复请求不重复写
+    sourceCaseId: SIM-09
     fixtureId: dummy-platform:write
     oracleId: oracle:repeat-no-duplicate-effect
     enabled: false
@@ -43,6 +44,7 @@ cases:
   - caseId: SIM-10
     kind: sim
     title: 回执丢失不假装成功
+    sourceCaseId: SIM-10
     fixtureId: dummy-platform:write
     oracleId: oracle:receipt-lost-honest
     enabled: false
