@@ -21,9 +21,20 @@
  *
  * 判据清单（真实层要验什么、期望读数、通过/中止条件、证据落点）见
  * `docs/ops/real-read-smoke.md`——本脚本的逐步读数与该清单逐项对应。
+ *
+ * --conformance（2026-12-23，判据定义见 `docs/ops/execution-layer-conformance.md`）：
+ *   声明面 D1–D5/D7 用纯判定模块 `execution-layer-conformance.ts` 只读清单判形状，
+ *   逐条打印 `CONF finding` 行；调用面 B3 对每个只读操作发一次无参调用（在参数校验
+ *   阶段被拒，不触真实平台）。--conformance 模式**绝不执行**原有 S4 只读探针与 S5
+ *   重放探针——这不是分支顺序约定，是结构性收口：探针函数只接受 readonly-probe
+ *   模式对象，conformance 分支在类型面上传不进去，函数入口再有一道运行时断言兜底，
+ *   并有子进程绊线测试钉住（conformance 输出里不允许出现探针步骤）。
+ *   B1/B2/B4（要碰真实平台）只在显式给 `--samples=<路径>` 时受控执行：样例文件里
+ *   每个操作一组正常参数（脚本不编造业务参数），两次调用间隔 ≥10s，单次运行 ≤20 次
+ *   调用，限流拒绝等 60s 重试一次再拒即停；`--plan` 只打印采样计划不调用。
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig, ContextProfileConfig, Permission } from '@fshine/contracts';
@@ -31,8 +42,9 @@ import type { ExecutionClient, ExecutionOutcome, ExecutionRequest } from '@fshin
 import { effectiveRoleOf, loadConfig, permissionsOfRole } from '@fshine/core';
 import { resolveExecutionFace } from '../../ask-runtime';
 import { stripServerPaths } from '../../../packages/agent/src/server-paths';
-import type { DummyCliClient, RawGatewayOperation } from '../../../packages/agent/src/dummy-cli-client';
+import { EXECUTION_CALL_TIMEOUT_MS, type DummyCliClient, type RawGatewayOperation } from '../../../packages/agent/src/dummy-cli-client';
 import { explicitConfigFrom, materializeEvalConfig } from '../../resolve-config-path';
+import { checkExecutionLayerConformance, type ConformanceIssue, type ConformanceSeverity } from './execution-layer-conformance';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FIXTURE_CONFIG = path.join(REPO_ROOT, 'config', 'agent.fixture.yaml');
@@ -52,29 +64,48 @@ export interface SmokeOptions {
   op?: string;
   args: Record<string, string>;
   out: string;
+  /** --conformance：声明面 D1–D5/D7 判定 + 调用面 B3（无参调用）；取代 S4/S5 探针。 */
+  conformance: boolean;
+  /** --samples=<path>：B1/B2/B4 的样例参数文件（每个操作一组正常参数；不编造业务参数）。 */
+  samplesPath?: string;
+  /** --plan：只打印将要调用的采样操作与次数，不发起任何调用。 */
+  plan: boolean;
 }
 
-const USAGE = [
-  '用法：node --import tsx scripts/eval/real/smoke.ts [--run] [--config=<path>] [--op=<只读operation>] [--arg k=v ...] [--out=<evidence.json>]',
+export const USAGE = [
+  '用法：node --import tsx scripts/eval/real/smoke.ts [--run] [--config=<path>] [--op=<只读operation>] [--arg=k=v ...] [--out=<evidence.json>]',
   '  默认干跑（等价 --dry-run）：只打印将要执行的步骤与判定，不发任何调用。',
   '  --run           真跑：先读执行层自报 operation 清单，确认 access=read 后只调用只读 operation。',
   '  --config=<path> 部署配置（复用既有加载链；缺省 = 仓内 dummy 夹具 config/agent.fixture.yaml）。',
   '  --op=<name>     指定要探的只读 operation（缺省自动选一个 read operation）。',
-  '  --arg k=v       传给该 operation 的参数（可重复；裸名，适配器按清单声明规范化）。',
+  '  --arg=k=v       传给该 operation 的参数（可重复；裸名，适配器按清单声明规范化）。',
   '  --out=<path>    证据落点（缺省 .runtime/real-smoke/readings.json）。',
   '  --help          打印本用法。',
+  '',
+  '符合性检查（判据见 docs/ops/execution-layer-conformance.md）：',
+  '  --conformance   声明面 D1–D5/D7 判定 + 调用面 B3（对每个只读操作发一次无参调用，',
+  '                  在参数校验阶段被拒）。需与 --run 同用；该模式下原有的只读探针与',
+  '                  重放探针绝不执行（结构性禁用，不是分支顺序）。',
+  '  --samples=<p>   B1/B2/B4 的样例参数文件（JSON：{"operations":[{"operation":"名",',
+  '                  "args":{…}}]}，每个操作一组正常参数）。只对显式给了样例的只读操作',
+  '                  执行；需与 --conformance --run 同用。受控：调用间隔 ≥10s、单次运行',
+  '                  ≤20 次调用、限流（RATE_LIMITED）等 60s 重试一次再拒即停。',
+  '  --plan          与 --samples 同用：只打印将要调用的操作与次数，不发起任何调用。',
   '',
   '安全硬闸：脚本只调用 access=read 的 operation；任何 access != read 的 operation 在发起前',
   '被确定性中止。不存在 --allow-write——想调写操作只能显式改代码，且仍会被硬闸挡下。',
 ].join('\n');
 
 export function parseSmokeArgs(argv: readonly string[]): SmokeOptions | { usageError: string } | { help: true } {
-  const options: SmokeOptions = { run: false, args: {}, out: DEFAULT_EVIDENCE };
+  const options: SmokeOptions = { run: false, args: {}, out: DEFAULT_EVIDENCE, conformance: false, plan: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
     if (arg === '--help' || arg === '-h') return { help: true };
     if (arg === '--run') { options.run = true; continue; }
     if (arg === '--dry-run') { options.run = false; continue; }
+    if (arg === '--conformance') { options.conformance = true; continue; }
+    if (arg === '--plan') { options.plan = true; continue; }
+    if (arg.startsWith('--samples=')) { options.samplesPath = arg.slice('--samples='.length).trim() || undefined; continue; }
     if (arg.startsWith('--config=')) { options.configPath = arg.slice('--config='.length).trim() || undefined; continue; }
     if (arg.startsWith('--op=')) { options.op = arg.slice('--op='.length).trim() || undefined; continue; }
     if (arg.startsWith('--out=')) { options.out = arg.slice('--out='.length).trim() || DEFAULT_EVIDENCE; continue; }
@@ -89,6 +120,9 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeOptions | { usageE
       return { usageError: '本脚本只读：不存在 --allow-write。要调写操作只能显式改代码，且仍会被只读硬闸中止。' };
     }
     return { usageError: `未知参数：${redact(arg)}（--help 看用法）。` };
+  }
+  if (options.plan && (options.samplesPath === undefined || options.samplesPath === '')) {
+    return { usageError: '--plan 需要与 --samples=<路径> 同用：没有样例文件就没有可打印的调用计划。' };
   }
   return options;
 }
@@ -240,6 +274,202 @@ export function summarizeOutcome(outcome: ExecutionOutcome): Record<string, unkn
 }
 
 // ---------------------------------------------------------------------------
+// 符合性检查的纯函数面（--conformance；测试可钉）
+// ---------------------------------------------------------------------------
+
+/** 受控采样：两次调用之间的最小间隔（硬要求 ≥10s；不留 CLI 旋钮，值就是纪律）。 */
+export const SAMPLED_CALL_INTERVAL_MS = 10_000;
+/** 受控采样：单次运行的调用预算上限（含 B1 与 B4 重放、含限流重试；硬上限 20）。 */
+export const SAMPLED_CALL_BUDGET = 20;
+/** 受控采样：限流拒绝后的等待时长（等 60s 重试一次；再拒即停）。 */
+export const RATE_LIMIT_RETRY_WAIT_MS = 60_000;
+/**
+ * 限流拒绝的机械识别：失败回执 error.code 精确等于 RATE_LIMITED。
+ * 形状依据在仓内可查：dummy 夹具 bin/dummy.cjs:220（failed + RATE_LIMITED + retryable:true）、
+ * docs/architecture/capability-boundary.md:40（「仓内 dummy 夹具自带 RATE_LIMITED」）。
+ * 局限如实登记：其它拼写的限流码不触发等待重试，只按普通失败记录——宁可少重试，
+ * 不靠词表猜语义。
+ */
+export const RATE_LIMITED_CODE = 'RATE_LIMITED';
+
+/** --samples 样例文件的一个条目：每个操作一组正常参数（脚本不编造业务参数）。 */
+export interface SampleEntry {
+  operation: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * 样例文件解析（格式 = 脚本文档定义的唯一格式）：
+ *   {"operations": [ { "operation": "dummy.query", "args": { "collection": "alpha" } }, … ]}
+ * operations 必须是非空数组；每条 operation 必须是非空字符串；args 可选且必须是对象
+ * （缺省 = {}）。解析只看形状，不猜语义；任何形状不合法都拒绝整份文件（fail-closed）。
+ */
+export function parseSamplesFile(text: string): { entries: SampleEntry[] } | { error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return { error: `样例文件不是合法 JSON：${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { error: '样例文件顶层必须是对象：{"operations":[…]}。' };
+  }
+  const rawOperations = (parsed as { operations?: unknown }).operations;
+  if (!Array.isArray(rawOperations) || rawOperations.length === 0) {
+    return { error: '样例文件缺少非空的 operations 数组。' };
+  }
+  const entries: SampleEntry[] = [];
+  for (const [position, raw] of rawOperations.entries()) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { error: `operations[${position}] 必须是对象。` };
+    }
+    const name = (raw as { operation?: unknown }).operation;
+    if (typeof name !== 'string' || name.trim() === '') {
+      return { error: `operations[${position}].operation 必须是非空字符串。` };
+    }
+    const rawArgs = (raw as { args?: unknown }).args;
+    if (rawArgs !== undefined && (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
+      return { error: `operations[${position}].args 必须是对象（键值对）。` };
+    }
+    entries.push({ operation: name, args: rawArgs === undefined ? {} : { ...(rawArgs as Record<string, unknown>) } });
+  }
+  return { entries };
+}
+
+/** 采样计划里的一次调用：phase=b1 是正常调用，phase=b4-replay 是同 dispatchKey 重放。 */
+export interface PlannedCall {
+  operation: string;
+  phase: 'b1' | 'b4-replay';
+  dispatchKey: string;
+  args: Record<string, unknown>;
+}
+
+export interface SamplePlanEntry {
+  operation: string;
+  calls: PlannedCall[];
+}
+
+export interface SampledPlan {
+  entries: SamplePlanEntry[];
+  skipped: Array<{ operation: string; reason: string }>;
+  /** 因预算上限被截掉的条目数（0 = 没截）。 */
+  truncatedCount: number;
+  /** 计划内的调用总数（≤ SAMPLED_CALL_BUDGET）。 */
+  totalCalls: number;
+}
+
+/**
+ * 构建采样计划：样例条目 × 执行层自报清单——只保留清单里 access=read 的操作；
+ * 不在清单 / 非 read 的条目记 SKIP（真跑时只读硬闸也会挡，计划期就如实列出）。
+ * 每个入选操作 2 次调用（B1 正常调用 + B4 同 dispatchKey 重放），按预算上限截断。
+ */
+export function buildSampledPlan(
+  entries: readonly SampleEntry[],
+  operations: readonly RawGatewayOperation[],
+  budget: number = SAMPLED_CALL_BUDGET,
+): SampledPlan {
+  const accessByName = accessIndex(operations);
+  const entriesOut: SamplePlanEntry[] = [];
+  const skipped: SampledPlan['skipped'] = [];
+  let used = 0;
+  let truncatedCount = 0;
+  for (const entry of entries) {
+    const access = accessByName.get(entry.operation);
+    if (access === undefined) {
+      skipped.push({ operation: entry.operation, reason: '不在执行层自报清单里' });
+      continue;
+    }
+    if (access !== READ_ACCESS) {
+      skipped.push({ operation: entry.operation, reason: `access=${access}（≠ read，只读冒烟不调用）` });
+      continue;
+    }
+    if (used + 2 > budget) {
+      truncatedCount += 1;
+      skipped.push({ operation: entry.operation, reason: `超出单次运行调用预算（上限 ${budget} 次）` });
+      continue;
+    }
+    entriesOut.push({
+      operation: entry.operation,
+      calls: [
+        { operation: entry.operation, phase: 'b1', dispatchKey: `smoke-samples-${entry.operation}-b1`, args: { ...entry.args } },
+        { operation: entry.operation, phase: 'b4-replay', dispatchKey: `smoke-samples-${entry.operation}-b1`, args: { ...entry.args } },
+      ],
+    });
+    used += 2;
+  }
+  return { entries: entriesOut, skipped, truncatedCount, totalCalls: used };
+}
+
+/**
+ * B1 判据（机械形状）：回执是否「没拿到执行层自己的规范结果行」。
+ * 执行层给出规范 RESULT 信封时，宿主适配器原样投影，失败 code 是执行层自报码
+ * （形状如 QUERY_REQUIRED）；宿主适配器**合成**的兜底码一律在 EXECUTION_ 命名空间
+ * （spawn 失败 / 无 RESULT 行 / 状态词不识别 / 信封 error 缺 code）或 result_unknown
+ * （传输超时）。所以「code 落在宿主命名空间」= 没解析出执行层的规范结果行——这是
+ * 协议命名空间形状判据，不是按名字猜语义（依据：dummy-cli-client.ts:396/469/480/
+ * 528/534/540 的合成码集合）。
+ */
+export function isAdapterSyntheticFailure(outcome: ExecutionOutcome): boolean {
+  if (outcome.status !== 'failed' && outcome.status !== 'refused') return false;
+  const code = outcome.error.code;
+  return code === 'result_unknown' || code.startsWith('EXECUTION_');
+}
+
+/**
+ * B3 判据（机械形状，owner 2026-12-23 裁决后的口径）：失败回执（failed/refused）
+ * 必须带非空 error.code；缺了 = 协议不符合。
+ * **retryable 不判定**：「缺必填参数」这类参数形状错误，执行层允许显式声明
+ * retryable:true 让模型同一回合按正确形态重试（夹具 errors.cjs 的 RETRYABLE_ARG_CODES，
+ * 2026-11-18 owner 批准的设计）；「确定性错误被标成可重试」这一类违约无法用无参调用
+ * 机械判定——所以 B3 只把 retryable 当读数记录，不产生任何 finding（must/should 都不）。
+ */
+export function b3MissingCode(outcome: ExecutionOutcome): boolean {
+  if (outcome.status !== 'failed' && outcome.status !== 'refused') return false;
+  return !(typeof outcome.error.code === 'string' && outcome.error.code !== '');
+}
+
+/**
+ * 本脚本产出的符合性 finding：判定模块的 D 系列问题（check ∈ ConformanceCheckId）
+ * 与调用面 B1/B3 问题共用同一打印与汇总形状。check 用 string——B 系列编号不在判定
+ * 模块的 ConformanceCheckId 里（那是 D 系列的专用类型）。
+ */
+export interface SmokeConformanceFinding {
+  check: string;
+  severity: ConformanceSeverity;
+  operation: string;
+  message: string;
+}
+
+/** 限流处置决策：限流码且还没重试过 → 等 60s 重试一次；已重试过仍限流 → 停；其它码 → 不触发。 */
+export function rateLimitAction(code: string | undefined, alreadyRetried: boolean): 'wait-and-retry' | 'stop' | 'none' {
+  if (code !== RATE_LIMITED_CODE) return 'none';
+  return alreadyRetried ? 'stop' : 'wait-and-retry';
+}
+
+/** CONF finding 行的严格格式：CONF finding <编号> | <must|should> | <操作名> | <说明>。 */
+export function formatConfFinding(issue: Pick<SmokeConformanceFinding, 'check' | 'severity' | 'operation' | 'message'>): string {
+  return `CONF finding ${issue.check} | ${issue.severity} | ${issue.operation} | ${issue.message}`;
+}
+
+/** CONF summary 行的严格格式：CONF summary must=<n> should=<n>。 */
+export function formatConfSummary(mustCount: number, shouldCount: number): string {
+  return `CONF summary must=${mustCount} should=${shouldCount}`;
+}
+
+function countBySeverity(findings: readonly SmokeConformanceFinding[]): { must: number; should: number } {
+  const counts = { must: 0, should: 0 };
+  for (const finding of findings) {
+    if (finding.severity === 'must') counts.must += 1;
+    else if (finding.severity === 'should') counts.should += 1;
+  }
+  return counts;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---------------------------------------------------------------------------
 // 步骤
 // ---------------------------------------------------------------------------
 
@@ -322,6 +552,328 @@ function selectProbeOperation(
 // 主流程
 // ---------------------------------------------------------------------------
 
+/**
+ * 探针步骤的运行凭据（结构性禁探针的第一道）：探针函数只接受 readonly-probe 对象。
+ * conformance 分支持有的是 conformance 对象——类型面上传不进探针函数，编译期即拒。
+ */
+export interface ProbeStepMode {
+  readonly kind: 'readonly-probe';
+}
+
+/** conformance 步骤的运行凭据：与 ProbeStepMode 的 kind 字面量不同，互斥由类型承载。 */
+export interface ConformanceStepMode {
+  readonly kind: 'conformance';
+}
+
+/**
+ * 原有 S4 只读探针 + S5 dispatchKey 重放探针。
+ * --conformance 模式**绝不进入本函数**：主流程按模式二选一，conformance 分支在类型
+ * 面上传不进来；本函数入口再设一道运行时断言（防 JS 层绕过类型），并有子进程绊线
+ * 测试钉住（conformance 输出里不允许出现 S4/S5 步骤）。这两步会真的打到平台，
+ * 符合性检查只能打 B3（参数校验层拒绝）与受控采样，不走探针。导出只为绊线测试能
+ * 直接调用运行时断言分支。
+ */
+export async function runReadOnlyProbeSteps(
+  mode: ProbeStepMode,
+  deps: {
+    client: DummyCliClient;
+    accessByName: ReadonlyMap<string, string>;
+    operations: readonly RawGatewayOperation[];
+    requestedOp: string | undefined;
+    probeArgs: Record<string, string>;
+    readings: StepReading[];
+  },
+): Promise<void> {
+  if (mode.kind !== 'readonly-probe') {
+    throw new SmokeAbort('结构性禁探针：探针步骤只接受 readonly-probe 模式（--conformance 模式不允许走到这里）。');
+  }
+  const { client, accessByName, operations, requestedOp, probeArgs, readings } = deps;
+
+  // ---- S4 只读调用探针（retryable / 四态回执） ----
+  const probe = selectProbeOperation(operations, accessByName, requestedOp);
+  log(`\n[S4] 只读调用探针：${probe.name}`);
+  assertReadOnlyCall(probe.name, accessByName);
+  const outcome = await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: `smoke-${probe.name}-read`, operation: probe.name, args: { ...probeArgs } });
+  const summary = summarizeOutcome(outcome);
+  log(`  回执：${JSON.stringify(summary)}`);
+  log('  判定：失败/拒绝回执必须带 code；retryable 未声明 = 宿主按不可重试锁（契约缺省）。');
+  record(readings, {
+    id: 'read-probe',
+    title: '只读调用探针（四态回执 / retryable 声明）',
+    plan: `调用 ${probe.name}（access=read）`,
+    judgment: '收到确定性回执（completed/needs_input/failed/refused）且失败带 code = 通过',
+    status: 'pass',
+    detail: { operation: probe.name, ...summary },
+  });
+
+  // ---- S5 dispatchKey 重放（幂等，只读） ----
+  log('\n[S5] dispatchKey 重放探针（同一 key × 2，只读，不产生写副作用）');
+  const replayKey = `smoke-${probe.name}-replay`;
+  const first = summarizeOutcome(await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: replayKey, operation: probe.name, args: { ...probeArgs } }));
+  const second = summarizeOutcome(await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: replayKey, operation: probe.name, args: { ...probeArgs } }));
+  const stable = JSON.stringify(first) === JSON.stringify(second);
+  log(`  第一次：${JSON.stringify(first)}`);
+  log(`  第二次：${JSON.stringify(second)}`);
+  log(`  重放稳定：${stable ? '是' : '否（回执有差异，登记后人工判为何）'}`);
+  record(readings, {
+    id: 'dispatchkey-replay',
+    title: 'dispatchKey 重放稳定性（只读）',
+    plan: `同一 dispatchKey 重放 ${probe.name} 两次`,
+    judgment: '两次回执一致 = 稳定；差异 = 需人工判（可能是查询数据的自然变化，不是写副作用）',
+    status: stable ? 'pass' : 'skip',
+    detail: { operation: probe.name, stable, first, second },
+  });
+}
+
+/** 读取并解析 --samples 样例文件（形状不合法一律 SmokeAbort，fail-closed）。 */
+function loadSamples(samplesPath: string | undefined): SampleEntry[] {
+  if (samplesPath === undefined || samplesPath === '') {
+    throw new SmokeAbort('缺少 --samples=<路径>：B1/B2/B4 只对显式给了样例参数的操作执行（脚本不编造业务参数）。');
+  }
+  let text: string;
+  try {
+    text = readFileSync(samplesPath, 'utf8');
+  } catch {
+    throw new SmokeAbort(`样例文件读不到：${samplesPath}（--samples=<路径>）。`);
+  }
+  const parsedFile = parseSamplesFile(text);
+  if ('error' in parsedFile) throw new SmokeAbort(`样例文件不合格式：${parsedFile.error}`);
+  return parsedFile.entries;
+}
+
+/** 打印采样计划（--plan 与真跑前共用同一份打印，格式一致）。 */
+function printSampledPlan(plan: SampledPlan, samplesPath: string): void {
+  log(`  样例文件：${path.relative(REPO_ROOT, samplesPath) || samplesPath}`);
+  log(`  调用合计：${plan.totalCalls} 次（预算上限 ${SAMPLED_CALL_BUDGET}；间隔 ≥${SAMPLED_CALL_INTERVAL_MS}ms；限流等 ${RATE_LIMIT_RETRY_WAIT_MS}ms 重试一次再拒即停）`);
+  for (const entry of plan.entries) {
+    log(`  · ${entry.operation}：${entry.calls.length} 次（B1 正常调用 + B4 同 dispatchKey 重放）`);
+  }
+  for (const skip of plan.skipped) {
+    log(`  · SKIP ${skip.operation}：${skip.reason}`);
+  }
+  if (plan.truncatedCount > 0) log(`  · 因预算截断 ${plan.truncatedCount} 个条目。`);
+}
+
+/**
+ * --conformance 的调用面：B3（对每个只读操作发一次无参调用）+ 受控采样 B1/B2/B4
+ * （只在显式给 --samples 时执行）。所有调用都经 executeReadOnly（只读硬闸继续适用）。
+ * 返回新增的 findings（B3 与 B1 的 must 问题）；retryable 与 B2/B4 只打印读数不产生 finding。
+ */
+async function runConformanceCalls(
+  mode: ConformanceStepMode,
+  deps: {
+    client: DummyCliClient;
+    accessByName: ReadonlyMap<string, string>;
+    operations: readonly RawGatewayOperation[];
+    readOps: readonly string[];
+    samplesPath: string | undefined;
+    readings: StepReading[];
+  },
+): Promise<SmokeConformanceFinding[]> {
+  if (mode.kind !== 'conformance') {
+    throw new SmokeAbort('结构性收口：调用面符合性检查只接受 conformance 模式。');
+  }
+  const { client, accessByName, operations, readOps, samplesPath, readings } = deps;
+  const findings: SmokeConformanceFinding[] = [];
+  const callFindings = (issue: SmokeConformanceFinding): void => {
+    findings.push(issue);
+    log(`  ${formatConfFinding(issue)}`);
+  };
+
+  // ---- C2 B3：无参调用（预期在参数校验阶段被拒，不触真实平台） ----
+  log('\n[C2] B3 无参调用探针（每个 access=read 操作一次；不带任何业务数据）');
+  const b3Details: Array<Record<string, unknown>> = [];
+  for (const name of readOps) {
+    const outcome = await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: `smoke-b3-${name}`, operation: name, args: {} });
+    const summary = summarizeOutcome(outcome);
+    const retryableReadout = outcome.status === 'failed' || outcome.status === 'refused'
+      ? (outcome.error.retryable === undefined ? '未声明' : String(outcome.error.retryable))
+      : '-';
+    log(`  B3 ${name}：无参调用 → ${JSON.stringify(summary)}；retryable=${retryableReadout}（retryable 只记录，不判定）`);
+    const record_: Record<string, unknown> = { operation: name, ...summary, retryableReadout };
+    if (b3MissingCode(outcome)) {
+      callFindings({
+        check: 'B3',
+        severity: 'must',
+        operation: name,
+        message: `无参调用的失败回执（status=${outcome.status}）没有非空 error.code——宿主无法据 code 判定失败类别`,
+      });
+      record_.finding = 'missing_code';
+    }
+    b3Details.push(record_);
+  }
+  if (readOps.length === 0) log('  只读集合为空：B3 无目标操作。');
+  record(readings, {
+    id: 'conformance-b3',
+    title: 'B3 无参调用（失败回执必须带非空 code；retryable 只记录不判定）',
+    plan: '对每个 access=read 操作发一次 args={} 的调用',
+    judgment: '失败回执（failed/refused）缺非空 error.code = 协议不符合（must）；其余状态只记录',
+    status: b3Details.some((detail) => detail.finding !== undefined) ? 'fail' : 'pass',
+    detail: { probes: b3Details },
+  });
+
+  // ---- C3 受控采样 B1/B2/B4（只在显式给 --samples 时执行；未给时必须留下 SKIP 读数） ----
+  if (samplesPath !== undefined) {
+    log('\n[C3] 受控采样 B1/B2/B4（显式样例参数；不编造业务参数）');
+    const plan = buildSampledPlan(loadSamples(samplesPath), operations);
+    printSampledPlan(plan, samplesPath);
+    const sampledFindings = await runSampledCalls({ client, accessByName, operations, plan, readings });
+    findings.push(...sampledFindings);
+  } else {
+    // 文档 §5 的读结果纪律：「SKIP = 该项这一轮没跑……『没跑』不得读成『过了』」。
+    // B1/B2/B4 只对显式给了样例参数的操作执行（脚本不编造业务参数），未给 --samples 时
+    // 整段采样没跑，必须在读数与证据里留一条 SKIP，不能静默缺席让 must=0 冒充全过。
+    log('  未给 --samples=<路径>：B1/B2/B4 受控采样本轮未执行（SKIP）——没跑不得读成过了。');
+    record(readings, {
+      id: 'conformance-samples',
+      title: '受控采样 B1/B2/B4（未给 --samples，本轮未执行）',
+      plan: '--samples=<路径> 未提供：B1/B2/B4 只对显式给了样例参数的操作执行（脚本不编造业务参数）',
+      judgment: 'SKIP：该项这一轮没跑；读结果先看 SKIP 清单，「没跑」不得读成「过了」（文档 §5）',
+      status: 'skip',
+      detail: { executed: false, reason: '未给 --samples=<路径>' },
+    });
+  }
+
+  return findings;
+}
+
+/**
+ * 受控采样执行（B1 正常调用 + B4 同 dispatchKey 重放；B2 对 B1 同一次调用计时）：
+ * 两次调用之间至少间隔 SAMPLED_CALL_INTERVAL_MS；整个采样段调用总数（含限流重试）
+ * 不超过 SAMPLED_CALL_BUDGET；失败回执 code=RATE_LIMITED 时等 RATE_LIMIT_RETRY_WAIT_MS
+ * 重试一次，再拒即停（停止剩余全部采样调用）。
+ * 判负面只有 B1（没拿到执行层自报的规范结果行 = must）；B2/B4 只打印读数，不产生 finding。
+ */
+async function runSampledCalls(deps: {
+  client: DummyCliClient;
+  accessByName: ReadonlyMap<string, string>;
+  operations: readonly RawGatewayOperation[];
+  plan: SampledPlan;
+  readings: StepReading[];
+}): Promise<SmokeConformanceFinding[]> {
+  const { client, accessByName, operations, plan, readings } = deps;
+  const findings: SmokeConformanceFinding[] = [];
+  const callDetails: Array<Record<string, unknown>> = [];
+  let budgetUsed = 0;
+  let lastCallAt: number | null = null;
+  let halted: string | undefined;
+
+  const sampleOutcomeOf = (name: string): RawGatewayOperation | undefined =>
+    operations.find((entry) => entry.name === name);
+
+  outer:
+  for (const entry of plan.entries) {
+    let firstSummary: string | undefined;
+    for (const call of entry.calls) {
+      if (budgetUsed >= SAMPLED_CALL_BUDGET) {
+        halted = `已达单次运行调用预算上限（${SAMPLED_CALL_BUDGET} 次），停止剩余采样调用`;
+        log(`  ${halted}`);
+        break outer;
+      }
+      // 受控间隔：与上一次调用的间隔不足 10s 就等到足额（第一次调用不等待）。
+      // 读数口径 = 两次调用的**总间隔**（已流逝 + 本次等待）：waitMs>0 时恒等于
+      // SAMPLED_CALL_INTERVAL_MS，waitMs=0 时为已流逝值本身 ≥ 上限——读数行上的
+      // 「两次调用间隔」永远是受控保证值，可直接机械断言。
+      if (lastCallAt !== null) {
+        const elapsedMs = Date.now() - lastCallAt;
+        const waitMs = Math.max(0, SAMPLED_CALL_INTERVAL_MS - elapsedMs);
+        const intervalMs = elapsedMs + waitMs;
+        if (waitMs > 0) {
+          log(`  （受控间隔：与上次采样调用已流逝 ${elapsedMs}ms，等待 ${waitMs}ms 后发起下一次采样调用；两次调用间隔 ${intervalMs}ms ≥ ${SAMPLED_CALL_INTERVAL_MS}ms）`);
+          await sleep(waitMs);
+        } else {
+          log(`  （受控间隔：与上次采样调用间隔 ${elapsedMs}ms ≥ ${SAMPLED_CALL_INTERVAL_MS}ms，无需等待）`);
+        }
+      }
+
+      const attempt = async (): Promise<{ outcome: ExecutionOutcome; elapsedMs: number }> => {
+        const startedAt = Date.now();
+        const outcome = await executeReadOnly(client, accessByName, {
+          requestId: randomUUID(),
+          dispatchKey: call.dispatchKey,
+          operation: call.operation,
+          args: call.args,
+        });
+        return { outcome, elapsedMs: Date.now() - startedAt };
+      };
+
+      let { outcome, elapsedMs } = await attempt();
+      budgetUsed += 1;
+      lastCallAt = Date.now();
+
+      // 限流处置：等 60s 重试一次（重试也计入预算）；再拒即停。
+      const failureCode = outcome.status === 'failed' || outcome.status === 'refused' ? outcome.error.code : undefined;
+      const action = rateLimitAction(failureCode, false);
+      if (action === 'wait-and-retry') {
+        if (budgetUsed >= SAMPLED_CALL_BUDGET) {
+          halted = `已达单次运行调用预算上限（${SAMPLED_CALL_BUDGET} 次），不再限流重试，停止剩余采样调用`;
+          log(`  ${halted}`);
+          break outer;
+        }
+        log(`  采样调用被限流（${RATE_LIMITED_CODE}）：等待 ${RATE_LIMIT_RETRY_WAIT_MS}ms 后重试一次（同 dispatchKey；限流重试仅 1 次）`);
+        await sleep(RATE_LIMIT_RETRY_WAIT_MS);
+        const retried = await attempt();
+        outcome = retried.outcome;
+        elapsedMs = retried.elapsedMs;
+        budgetUsed += 1;
+        lastCallAt = Date.now();
+        const retryFailureCode = outcome.status === 'failed' || outcome.status === 'refused' ? outcome.error.code : undefined;
+        if (rateLimitAction(retryFailureCode, true) === 'stop') {
+          halted = `限流重试仍被拒（${RATE_LIMITED_CODE}）：停止剩余采样调用（已完成 ${budgetUsed} 次）`;
+          log(`  ${halted}`);
+          callDetails.push({ operation: call.operation, phase: call.phase, ...summarizeOutcome(outcome), halted: true });
+          break outer;
+        }
+      }
+
+      const summary = summarizeOutcome(outcome);
+      const summaryJson = JSON.stringify(summary);
+      const declared = sampleOutcomeOf(call.operation);
+      const estSeconds = typeof declared?.est_seconds === 'number' ? declared.est_seconds : undefined;
+
+      if (call.phase === 'b1') {
+        const synthetic = isAdapterSyntheticFailure(outcome);
+        log(`  B1 ${call.operation}：${elapsedMs}ms → ${summaryJson}${synthetic ? '；未拿到执行层自报的规范结果行' : ''}`);
+        // B2 与 B1 同一次调用计时：实测 vs 自报 est_seconds；只记录，不判负。
+        const estMs = estSeconds === undefined ? undefined : estSeconds * 1000;
+        const overtimeUndeclared = estMs !== undefined
+          && estMs >= EXECUTION_CALL_TIMEOUT_MS
+          && declared?.long_running !== true;
+        log(`  B2 ${call.operation}：实测 ${elapsedMs}ms vs est_seconds=${estSeconds === undefined ? '未声明' : `${estSeconds}s（换算 ${estMs}ms）`}；`
+          + `达到单次调用超时（${EXECUTION_CALL_TIMEOUT_MS}ms）且未声明 long_running：${overtimeUndeclared ? '是' : '否'}——只记录，不判负`);
+        callDetails.push({ operation: call.operation, phase: call.phase, elapsedMs, estSeconds: estSeconds ?? null, overtimeUndeclared, ...summary });
+        if (synthetic) {
+          const code = outcome.status === 'failed' || outcome.status === 'refused' ? outcome.error.code : '';
+          findings.push({
+            check: 'B1',
+            severity: 'must',
+            operation: call.operation,
+            message: `正常参数调用未解析出执行层自报的规范结果行（宿主适配器合成回执：code=${code}）`,
+          });
+          log(`  ${formatConfFinding(findings[findings.length - 1]!)}`);
+        }
+        firstSummary = summaryJson;
+        continue;
+      }
+
+      // B4：同 dispatchKey 重放，两次回执一致与否只登记（可能只是查询数据的自然变化）。
+      const stable = firstSummary === summaryJson;
+      log(`  B4 ${call.operation}：重放一致=${stable ? '是' : '否'}（${summaryJson}）${stable ? '' : '——不一致登记后人工判，不判负'}`);
+      callDetails.push({ operation: call.operation, phase: call.phase, stable, ...summary });
+    }
+  }
+
+  record(readings, {
+    id: 'conformance-samples',
+    title: '受控采样 B1/B2/B4（显式样例参数）',
+    plan: `B1 正常调用 + B4 同 key 重放；间隔 ≥${SAMPLED_CALL_INTERVAL_MS}ms；预算 ≤${SAMPLED_CALL_BUDGET} 次；限流重试 1 次`,
+    judgment: 'B1 未拿到规范结果行 = 协议不符合（must）；B2 估时失真与 B4 重放不一致只记录，人工判',
+    status: findings.length > 0 ? 'fail' : 'pass',
+    detail: { totalCallsPlanned: plan.totalCalls, budgetUsed, halted: halted ?? null, calls: callDetails },
+  });
+  return findings;
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const parsed = parseSmokeArgs(argv);
@@ -329,7 +881,12 @@ async function main(): Promise<void> {
   if ('usageError' in parsed) { console.error(parsed.usageError); process.exitCode = 2; return; }
 
   const readings: StepReading[] = [];
-  const mode = parsed.run ? '真跑（--run）' : '干跑（缺省，只打印步骤与判定，不发任何调用）';
+  if (parsed.samplesPath !== undefined && !parsed.plan && (!parsed.run || !parsed.conformance)) {
+    console.error('--samples 需要与 --conformance --run 同用：B1/B2/B4 只对显式给了样例参数的操作执行（--plan 只打印计划，不需要真跑）。');
+    process.exitCode = 2;
+    return;
+  }
+  const mode = parsed.run ? '真跑（--run）' : parsed.plan ? '计划打印（--plan，不发起任何调用）' : '干跑（缺省，只打印步骤与判定，不发任何调用）';
   log('== 真实执行层只读冒烟（准备档） ==');
   log(`模式：${mode}`);
 
@@ -364,7 +921,7 @@ async function main(): Promise<void> {
     detail: { principalId, role, permissions: permissions.join('+') },
   });
 
-  if (!parsed.run) {
+  if (!parsed.run && !parsed.plan) {
     log('\n== 干跑结束：以下步骤在 --run 时才会真正执行 ==');
     for (const step of [
       ['discovery', '`<gateway> operation list --json`：按 access 计数、列只读集合与长任务声明'],
@@ -374,6 +931,13 @@ async function main(): Promise<void> {
       ['declarations', '从清单读长任务/确认句柄/写上限的自述（只记录，不执行写）'],
     ] as const) {
       log(`  · [${step[0]}] ${step[1]}`);
+    }
+    if (parsed.conformance) {
+      log('  · [conformance] --run 时执行：声明面 D1–D5/D7 判定（零调用）+ B3 无参调用（参数校验阶段被拒）；');
+      log('    该模式下原有的只读探针与重放探针不执行（结构性禁用）。');
+    }
+    if (parsed.samplesPath !== undefined) {
+      log('  · [samples] --samples 与 --conformance --run 同用时执行 B1/B2/B4 受控采样（间隔 ≥10s、≤20 次调用）。');
     }
     log('\n安全硬闸：任何 access != read 的 operation 会在发起前被中止（不存在 --allow-write）。');
     return;
@@ -409,53 +973,101 @@ async function main(): Promise<void> {
     detail: { total: operations.length, counts, readOnly: readOps.length },
   });
 
+  // ---- C1 声明面判定（--conformance；零调用，紧跟能力清单） ----
+  let conformanceFindings: SmokeConformanceFinding[] = [];
+  if (parsed.conformance) {
+    log('\n[C1] 声明面判定 D1–D5/D7（纯判定模块，只读清单，零调用）');
+    const issues = checkExecutionLayerConformance(operations, EXECUTION_CALL_TIMEOUT_MS);
+    for (const issue of issues) log(`  ${formatConfFinding(issue)}`);
+    if (issues.length === 0) log('  无问题。');
+    const severity = countBySeverity(issues);
+    emit('real_smoke_conformance_declared', { issueCount: issues.length, must: severity.must, should: severity.should });
+    conformanceFindings = [...issues];
+    record(readings, {
+      id: 'conformance-declared',
+      title: '声明面判定 D1–D5/D7',
+      plan: '对执行层自报清单跑纯判定模块（零调用）',
+      judgment: '存在 must 问题 = 协议不符合（退出码 1）；should 只记录',
+      status: 'pass',
+      detail: { issueCount: issues.length, issues },
+    });
+  }
+
+  // ---- --plan：只打印将要调用的操作与次数，不发起任何调用（即使带 --run） ----
+  if (parsed.plan) {
+    log('\n[采样计划]（--plan 生效：只打印将要调用的操作与次数，不发起任何调用）');
+    const plan = buildSampledPlan(loadSamples(parsed.samplesPath), operations);
+    printSampledPlan(plan, parsed.samplesPath ?? '');
+    record(readings, {
+      id: 'samples-plan',
+      title: '采样计划（--plan，零调用）',
+      plan: '按 --samples 条目对清单构建 B1/B4 调用计划',
+      judgment: '只打印计划与次数，不调用任何操作',
+      status: 'pass',
+      detail: { ...plan },
+    });
+    const evidence = {
+      generatedAt: new Date().toISOString(),
+      mode: 'plan',
+      profileId,
+      gateway: profile.gateway,
+      steps: readings,
+      plan,
+    };
+    mkdirSync(path.dirname(parsed.out), { recursive: true });
+    writeFileSync(parsed.out, `${JSON.stringify(evidence, null, 2)}\n`);
+    log(`\n证据已落盘：${path.relative(REPO_ROOT, parsed.out)}（gitignored；不含绝对路径与凭据）`);
+    log('\n== --plan 结束：没有发起任何调用 ==');
+    return;
+  }
+
   // ---- S3 只读前置门 ----
   log('\n[S3] 只读前置门');
-  if (readOps.length === 0) throw new SmokeAbort('执行层自报清单里没有任何 access=read operation——前置未通过，中止。');
-  record(readings, {
-    id: 'readonly-gate',
-    title: '只读前置门（至少一个 access=read）',
-    plan: '从执行层自报清单派生 access=read 集合',
-    judgment: '只读集合非空 = 通过；空 = 中止',
-    status: 'pass',
-    detail: { readOnly: readOps.length },
-  });
+  if (readOps.length === 0) {
+    if (!parsed.conformance) throw new SmokeAbort('执行层自报清单里没有任何 access=read operation——前置未通过，中止。');
+    record(readings, {
+      id: 'readonly-gate',
+      title: '只读前置门（至少一个 access=read）',
+      plan: '从执行层自报清单派生 access=read 集合',
+      judgment: '只读集合为空：符合性模式不中止——B3 无目标，其余判定照常汇总',
+      status: 'fail',
+      detail: { readOnly: 0 },
+    });
+    log('  只读集合为空：符合性模式不中止，B3 无目标操作。');
+  } else {
+    record(readings, {
+      id: 'readonly-gate',
+      title: '只读前置门（至少一个 access=read）',
+      plan: '从执行层自报清单派生 access=read 集合',
+      judgment: '只读集合非空 = 通过；空 = 中止',
+      status: 'pass',
+      detail: { readOnly: readOps.length },
+    });
+  }
 
-  // ---- S4 只读调用探针（retryable / 四态回执） ----
-  const probe = selectProbeOperation(operations, accessByName, parsed.op);
-  log(`\n[S4] 只读调用探针：${probe.name}`);
-  assertReadOnlyCall(probe.name, accessByName);
-  const probeArgs = { ...parsed.args };
-  const outcome = await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: `smoke-${probe.name}-read`, operation: probe.name, args: probeArgs });
-  const summary = summarizeOutcome(outcome);
-  log(`  回执：${JSON.stringify(summary)}`);
-  log('  判定：失败/拒绝回执必须带 code；retryable 未声明 = 宿主按不可重试锁（契约缺省）。');
-  record(readings, {
-    id: 'read-probe',
-    title: '只读调用探针（四态回执 / retryable 声明）',
-    plan: `调用 ${probe.name}（access=read）`,
-    judgment: '收到确定性回执（completed/needs_input/failed/refused）且失败带 code = 通过',
-    status: 'pass',
-    detail: { operation: probe.name, ...summary },
-  });
-
-  // ---- S5 dispatchKey 重放（幂等，只读） ----
-  log('\n[S5] dispatchKey 重放探针（同一 key × 2，只读，不产生写副作用）');
-  const replayKey = `smoke-${probe.name}-replay`;
-  const first = summarizeOutcome(await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: replayKey, operation: probe.name, args: probeArgs }));
-  const second = summarizeOutcome(await executeReadOnly(client, accessByName, { requestId: randomUUID(), dispatchKey: replayKey, operation: probe.name, args: probeArgs }));
-  const stable = JSON.stringify(first) === JSON.stringify(second);
-  log(`  第一次：${JSON.stringify(first)}`);
-  log(`  第二次：${JSON.stringify(second)}`);
-  log(`  重放稳定：${stable ? '是' : '否（回执有差异，登记后人工判为何）'}`);
-  record(readings, {
-    id: 'dispatchkey-replay',
-    title: 'dispatchKey 重放稳定性（只读）',
-    plan: `同一 dispatchKey 重放 ${probe.name} 两次`,
-    judgment: '两次回执一致 = 稳定；差异 = 需人工判（可能是查询数据的自然变化，不是写副作用）',
-    status: stable ? 'pass' : 'skip',
-    detail: { operation: probe.name, stable, first, second },
-  });
+  // ---- 调用面（结构性二选一）：--conformance 走 B3 + 受控采样；否则走原有探针。 ----
+  // --conformance 模式绝不进入 S4/S5 探针（那两步会真的打到平台）：模式凭据在类型面
+  // 互斥（ProbeStepMode / ConformanceStepMode），探针函数入口还有运行时断言兜底。
+  if (parsed.conformance) {
+    const callFindings = await runConformanceCalls({ kind: 'conformance' }, {
+      client,
+      accessByName,
+      operations,
+      readOps,
+      samplesPath: parsed.samplesPath,
+      readings,
+    });
+    conformanceFindings.push(...callFindings);
+  } else {
+    await runReadOnlyProbeSteps({ kind: 'readonly-probe' }, {
+      client,
+      accessByName,
+      operations,
+      requestedOp: parsed.op,
+      probeArgs: parsed.args,
+      readings,
+    });
+  }
 
   // ---- S6 声明面（长任务 / 确认句柄 / 写上限；只记录，不执行写） ----
   log('\n[S6] 声明面（只记录执行层自述，不执行任何写）');
@@ -486,7 +1098,7 @@ async function main(): Promise<void> {
   // ---- 证据落点 ----
   const evidence = {
     generatedAt: new Date().toISOString(),
-    mode: 'run',
+    mode: parsed.conformance ? 'run+conformance' : 'run',
     profileId,
     gateway: profile.gateway,
     contractReadOnly: [...face.readOnlyOperations],
@@ -499,6 +1111,12 @@ async function main(): Promise<void> {
   const failed = readings.filter((step) => step.status === 'fail');
   const skipped = readings.filter((step) => step.status === 'skip').length;
   log(`\n== 冒烟结束：${readings.length} 步，pass=${readings.length - failed.length - skipped} skip=${skipped} fail=${failed.length} ==`);
+  if (parsed.conformance) {
+    // CONF summary 是符合性检查的收口行（格式严格）：存在 must 问题 = 协议不符合，退出码 1。
+    const severity = countBySeverity(conformanceFindings);
+    log(formatConfSummary(severity.must, severity.should));
+    if (severity.must > 0) process.exitCode = 1;
+  }
   if (failed.length > 0) process.exitCode = 1;
 }
 
