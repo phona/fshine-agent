@@ -163,6 +163,34 @@ describe('D3（must）：长任务声明', () => {
     const issues = issuesOf([goodOp({ name: 'string.true', est_seconds: 1, long_running: 'true' })], 1000);
     expect(findCheck(issues, 'D3', 'string.true')).toHaveLength(1);
   });
+
+  it('model_visible: false 且超时 → 不报（模型调不到的操作谈不上超时）', () => {
+    const issues = issuesOf([
+      goodOp({ name: 'hidden.slow', est_seconds: EXECUTION_CALL_TIMEOUT_MS / 1000, model_visible: false }),
+    ]);
+    expect(findCheck(issues, 'D3', 'hidden.slow')).toHaveLength(0);
+  });
+
+  it('model_visible: true 且超时 → 照旧报', () => {
+    const issues = issuesOf([
+      goodOp({ name: 'visible.slow', est_seconds: EXECUTION_CALL_TIMEOUT_MS / 1000, model_visible: true }),
+    ]);
+    expect(findCheck(issues, 'D3', 'visible.slow')).toHaveLength(1);
+  });
+
+  it('未声明 model_visible 且超时 → 照旧报（按可见处理，规则不变）', () => {
+    const issues = issuesOf([
+      goodOp({ name: 'default.slow', est_seconds: EXECUTION_CALL_TIMEOUT_MS / 1000 }),
+    ]);
+    expect(findCheck(issues, 'D3', 'default.slow')).toHaveLength(1);
+  });
+
+  it('绊线：model_visible 是字符串 "false"（非显式布尔 false）→ 照旧报（只认显式 false，与 D4 同口径）', () => {
+    const issues = issuesOf([
+      goodOp({ name: 'string.hidden', est_seconds: EXECUTION_CALL_TIMEOUT_MS / 1000, model_visible: 'false' }),
+    ]);
+    expect(findCheck(issues, 'D3', 'string.hidden')).toHaveLength(1);
+  });
 });
 
 describe('D4（should）：确认面', () => {

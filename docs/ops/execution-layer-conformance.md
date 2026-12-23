@@ -26,21 +26,21 @@
 
 | 编号 | 档位 | 判据 | 依据 |
 | --- | --- | --- | --- |
-| D1 | 必须 | 每个操作都声明 `access`，且取值 ∈ {`read`, `write`, `scratch`}；缺值或其它值按「未声明」计，即违反 | `scripts/eval/real/execution-layer-conformance.ts:49`（`ACCESS_VALUES` 只认这三值） |
+| D1 | 必须 | 每个操作都声明 `access`，且取值 ∈ {`read`, `write`, `scratch`}；缺值或其它值按「未声明」计，即违反 | `scripts/eval/real/execution-layer-conformance.ts:50`（`ACCESS_VALUES` 只认这三值） |
 | D2 | 必须 | 每个操作自报 `est_seconds`，是大于 0 的有限数（单位：秒）；缺省 / 非数值 / 0 / 负数 / 非有限值都违反 | `packages/agent/src/dummy-cli-client.ts:325-327`（宿主只投影有限数值） |
-| D3 | 必须 | `est_seconds` 换算成毫秒后 ≥ 宿主单次调用超时的操作，必须声明 `long_running: true`（只有声明长任务的操作才允许返回 `accepted`；`est_seconds` 形状不合法时本条跳过，由 D2 记账）。超时阈值用 `EXECUTION_CALL_TIMEOUT_MS`，**从 `packages/agent/src/dummy-cli-client.ts` 导入，不抄数值** | 阈值 `packages/agent/src/dummy-cli-client.ts:86`；accepted 语义 `packages/contracts/src/execution-contract.ts:107-110`；判定 `scripts/eval/real/execution-layer-conformance.ts:168-177` |
-| D4 | 应当 | `access=write` 的操作必须能读出「确认面」，三种判据满足任一即可：① 某个 flag 的名字里含 `confirmation`（名字形状的下限检查，大小写敏感，可能漏判变体）；② 操作声明了 `protocol`；③ 与某个满足①/②的操作共享同一 `capability`（不递归：两个操作不许互为对方作保）。不满足记应当项，并在说明里注明该操作是否对模型可见（`model_visible` 不是显式 `false` 即可见） | 可见性只认显式 false `packages/agent/src/dummy-cli-client.ts:68-72`；①②与③的判定 `scripts/eval/real/execution-layer-conformance.ts:63-73` |
+| D3 | 必须 | `est_seconds` 换算成毫秒后 ≥ 宿主单次调用超时、且**对模型可见**的操作，必须声明 `long_running: true`。对模型隐藏（`model_visible` 显式 `false`）的操作豁免——模型调不到的操作谈不上「宿主单次调用超时」；未声明 `model_visible` 按可见处理，规则不变（可见性只认显式 `false`，与 D4 同口径）。只有声明长任务的操作才允许返回 `accepted`；`est_seconds` 形状不合法时本条跳过，由 D2 记账。超时阈值用 `EXECUTION_CALL_TIMEOUT_MS`，**从 `packages/agent/src/dummy-cli-client.ts` 导入，不抄数值** | 阈值 `packages/agent/src/dummy-cli-client.ts:86`；accepted 语义 `packages/contracts/src/execution-contract.ts:107-110`；可见性只认显式 false `packages/agent/src/dummy-cli-client.ts:68-72`；判定 `scripts/eval/real/execution-layer-conformance.ts:169-185` |
+| D4 | 应当 | `access=write` 的操作必须能读出「确认面」，三种判据满足任一即可：① 某个 flag 的名字里含 `confirmation`（名字形状的下限检查，大小写敏感，可能漏判变体）；② 操作声明了 `protocol`；③ 与某个满足①/②的操作共享同一 `capability`（不递归：两个操作不许互为对方作保）。不满足记应当项，并在说明里注明该操作是否对模型可见（`model_visible` 不是显式 `false` 即可见） | 可见性只认显式 false `packages/agent/src/dummy-cli-client.ts:68-72`；①②与③的判定 `scripts/eval/real/execution-layer-conformance.ts:64-74` |
 | D5 | 必须 | `protocol` 为 `proposal.create` 的操作，必须至少有一个带 `payload` 且 `payload.schema` 存在的参数；另外**任何**带了 `payload` 的参数（无论哪个操作）都必须带 `schema`，且 schema 顶层类型是 `object` 或 `array`——用 `oneOf`/`anyOf` 时每个分支的顶层都必须如此 | `scripts/payload-declaration-guard.test.ts:88-99`（协议型）、`:114-130`（顶层类型）；`packages/agent/src/payload-materializer.ts:11-16`（oneOf/anyOf 展开一层） |
 | D7 | 应当 | 每个操作都声明了非空 `capability`（业务能力名，同域操作共享同一值；只做分组与展示，不参与读写判据） | `packages/agent/src/dummy-cli-client.ts:54-58` |
 
 （编号没有 D6：已并入 D4，空号保留，防止后续编号重排。）
 
 现状登记：本表定义已兑现为全局口径。子句一限于 `proposal.create` 操作（判定
-`scripts/eval/real/execution-layer-conformance.ts:203-213`）；子句二对**所有**操作执行
-（`:214-226`：任何操作带 `payload` 缺 `schema` / schema 顶层不合规都报 must），模块头注释
-`:23-28` 自述与冻结定义、仓内夹具守卫 `scripts/payload-declaration-guard.test.ts` ④
-同口径。守卫测试把两面都钉住：`scripts/eval/real/execution-layer-conformance.test.ts:322-331`
-（全局范围钉子：`protocol` 为 `proposal.commit` 与未声明两例都报 must）、`:334-337`（子句一
+`scripts/eval/real/execution-layer-conformance.ts:211-221`）；子句二对**所有**操作执行
+（`:222-234`：任何操作带 `payload` 缺 `schema` / schema 顶层不合规都报 must），模块头注释
+`:24-29` 自述与冻结定义、仓内夹具守卫 `scripts/payload-declaration-guard.test.ts` ④
+同口径。守卫测试把两面都钉住：`scripts/eval/real/execution-layer-conformance.test.ts:350-359`
+（全局范围钉子：`protocol` 为 `proposal.commit` 与未声明两例都报 must）、`:362-365`（子句一
 限定钉子）。
 
 ## 3. 调用面检查 B1–B4
@@ -134,7 +134,7 @@ node --import tsx scripts/eval/real/smoke.ts --conformance --run --samples=<样�
 - payload 声明义务与守卫先例：`docs/architecture/payload-arguments.md`、
   `scripts/payload-declaration-guard.test.ts:88-130`、
   `packages/agent/src/payload-materializer.ts:11-16`。
-- D 系列判定模块：`scripts/eval/real/execution-layer-conformance.ts:123-126`
+- D 系列判定模块：`scripts/eval/real/execution-layer-conformance.ts:124-127`
   （`checkExecutionLayerConformance` 入口，缺省超时取 `EXECUTION_CALL_TIMEOUT_MS`）。
 - 只读冒烟逐步读数（S0–S6）与硬闸：`docs/ops/real-read-smoke.md`、
   `scripts/eval/real/smoke.ts:169-182`；conformance 调用面（B3 无参 + 受控采样 + SKIP 兜底）：

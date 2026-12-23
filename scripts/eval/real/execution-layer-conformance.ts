@@ -8,10 +8,11 @@
  * 检查定义（档位：must = 协议硬约束；should = 应当项）：
  *   D1 must   ：每个操作的 access 已声明，且是 read/write/scratch 之一。
  *   D2 must   ：每个操作自报 est_seconds，是大于 0 的有限数。
- *   D3 must   ：est_seconds 换算成毫秒后 ≥ 宿主单次调用超时的操作，必须 long_running ===
- *              true。超时毫秒数由调用方传入，缺省 EXECUTION_CALL_TIMEOUT_MS（从
- *              dummy-cli-client 导入，不抄数值）。est_seconds 形状不合法时本条跳过（由
- *              D2 记账）。
+ *   D3 must   ：est_seconds 换算成毫秒后 ≥ 宿主单次调用超时、且对模型可见（model_visible
+ *              不是显式 false）的操作，必须 long_running === true；对模型隐藏的操作豁免
+ *              ——模型调不到的操作谈不上超时（未声明 model_visible 按可见处理）。超时
+ *              毫秒数由调用方传入，缺省 EXECUTION_CALL_TIMEOUT_MS（从 dummy-cli-client
+ *              导入，不抄数值）。est_seconds 形状不合法时本条跳过（由 D2 记账）。
  *   D4 should ：access=write 的操作必须能读出「确认面」，三种判据满足任一：
  *              ① 某 flag 名含 confirmation；② 声明了 protocol（非空字符串）；
  *              ③ 与某个有「直接确认面」（判据①或②）的操作共享同一 capability。
@@ -166,7 +167,14 @@ export function checkExecutionLayerConformance(
     }
 
     // D3（must）：est 换算毫秒 ≥ 单次调用超时 ⇒ long_running 必须是布尔 true。
-    if (estValid && (estSeconds as number) * 1000 >= callTimeoutMs && operation.long_running !== true) {
+    // 对模型隐藏（model_visible 显式 false）的操作豁免：模型调不到的操作谈不上超时；
+    // 未声明 model_visible 按可见处理（只认显式 false，与 D4 的可见性口径一致）。
+    if (
+      estValid &&
+      (estSeconds as number) * 1000 >= callTimeoutMs &&
+      operation.model_visible !== false &&
+      operation.long_running !== true
+    ) {
       push(
         'D3',
         'must',
