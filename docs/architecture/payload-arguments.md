@@ -1,7 +1,7 @@
 # 执行层声明要求：结构化入参必须是 payload
 
 > 状态：现行（owner 2026-11-19 拍板）。适用于所有接入 fshine-agent 的执行层（仓内 fixture 与真实执行层）。
-> 最后核对：2026-11-19（以代码为准；下方指针已按当前树核过行号）。
+> 最后核对：2026-12-23（以代码为准；文首指针已按当前树核对）。
 > 上游：`AGENTS.md`（职责边界 / 跨层协议）、`docs/architecture/contract.md` §1、`packages/contracts/src/execution-contract.ts:50-67`。
 > 落点实现：`packages/agent/src/payload-materializer.ts:92`（lint）、`packages/agent/src/execution-runtime.ts:435`（装信封/路径替换）、`packages/agent/src/task-file-bridge.ts:237`（物化到任务目录）、`packages/agent/src/dummy-cli-client.ts:309`（声明投影）。
 
@@ -37,17 +37,16 @@
 退役形态：`--records` 普通 flag 已删除（仍按 flag 传会被执行层确定性拒绝，不静默忽略）。
 声明守卫：`scripts/payload-declaration-guard.test.ts`（白名单 + 协议型 operation 形状 + 退役 flag 三条）。
 
-## 2. 真实执行层（17dz）待办
+## 2. 真实执行层现状
 
-以下 4 个 operation 的批量入参目前仍是普通 `--batch` flag，描述写的是「契约文件是数组（批量录入）」——
-**在对方声明改成 `payload` 之前，真实凭证写入仍然会让模型手写 JSON**：
+此前登记的「真实执行层批量入参仍是普通 flag、模型要手写 JSON」待办已清：真实执行层已把这些
+结构化入参补齐为 `payload` + schema 声明，`operation list --json` 里宿主看到的面与 §1 的声明
+形态一致——模型给结构化值走的是同一条宿主 lint → 物化 → 路径替换链路，不再手拼 JSON 字符串。
 
-| operation | 现状 | 待改 |
-| --- | --- | --- |
-| `voucher.fill --batch` | 普通 flag，契约文件数组由模型手写 | 声明 payload + 数组 schema（单次上限沿用执行层自己的） |
-| `voucher.prepare --batch` | 同上 | 同上 |
-| `voucher.commit --batch` | 同上 | 同上 |
-| `voucher.proposal --batch` | 同上 | 同上（提案载荷，schema 归执行层） |
-
-归属：17dz 仓库自持这些声明，本仓**不改对方仓库**；改好后 `operation list --json` 会自动进入宿主
-lint/物化链路，无需本仓改代码。落点登记：`docs/architecture/contract.md` §1。
+这不是一次性核对，声明会漂移（新增 operation、改参数形状）。持续守卫是**执行层符合性检查
+D5**（判据定义见 `docs/ops/execution-layer-conformance.md`）：它对自报清单全量校验——协议型
+operation（`protocol` 为 `proposal.create`）必须带 `payload` 参数；任何带 `payload` 的参数必须
+带 `schema`，且 schema 顶层类型是 `array`/`object`（`oneOf`/`anyOf` 时每个分支都如此）。
+仓内夹具的同类义务由 `scripts/payload-declaration-guard.test.ts` 守卫。归属不变：声明由执行层
+仓库自持，本仓**不改执行层仓库**；符合性检查查出声明不合格，结论如实登记、由执行层自己修
+声明。契约面的落点登记见 `docs/architecture/contract.md` §1。

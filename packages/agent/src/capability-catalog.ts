@@ -9,9 +9,14 @@
  *   · 只读/可写复用既有 access 判据（`access === 'read'` / `access === 'write'`，与
  *     dummy-cli-client 的 readOnlyOperationNames/writeOperationNames 同一把尺），**不重造
  *     第二套读写判据**。
+ *   · 进目录的门槛与宿主允许集合同一把尺：`access` 既非 read 也非 write 的操作（本地计算
+ *     `scratch`、未声明等）**不进目录**——Worker 调不了的操作不许出现在「可办」里；一个
+ *     capability 名下只剩这类操作时整条不进。
+ *   · 契约 v4 可见性声明同口径：`model_visible: false` 的操作**不进目录**（缺省 = 可见，
+ *     只认显式 false——与 Worker 委派清单/允许集合剔除同一规则）。
  *   · 同域的 query/prepare/commit 共享一个 capability 值 → 合并为一个条目，read/write 取并集。
  *
- * 本模块不含任何业务语义：输入只取声明的窄结构（name/capability/access）。
+ * 本模块不含任何业务语义：输入只取声明的窄结构（name/capability/access/model_visible）。
  */
 
 /** 派生的最小声明形状（契约 ExecutionOperationDeclaration 的窄投影；避免依赖适配器面）。 */
@@ -19,6 +24,8 @@ export interface CatalogDeclaration {
   readonly name: string;
   readonly capability?: string;
   readonly access?: string;
+  /** 模型可见性声明（契约 v4 窄投影）：只认显式 false（缺省/其它形状 = 可见）。 */
+  readonly model_visible?: unknown;
 }
 
 /** 派生给 Main 的一条能力目录条目：只有业务名与读/写，绝不含 operation 名或参数名。 */
@@ -39,14 +46,19 @@ const isWrite = (access: string | undefined): boolean => access === 'write';
  * 按 `capability` 分组派生能力目录。
  *
  *   · 未声明/空白 `capability` 的 operation 被跳过（退化为「未声明」，不伪造目录项）；
- *   · read/write 取同 capability 下所有声明 access 判据的并集。
+ *   · `model_visible: false` 的 operation 被跳过（契约 v4「别告诉模型」；缺省按可见）；
+ *   · `access` 既非 read 也非 write 的 operation 被跳过（与宿主允许集合同一把尺）——一个
+ *     capability 名下只剩这类操作时整条不进目录；
+ *   · read/write 取同 capability 下所有**进目录**声明 access 判据的并集。
  *   · 条目顺序 = 首次出现顺序（稳定、可复现）。
  */
 export function deriveCapabilityCatalog(operations: readonly CatalogDeclaration[]): CapabilityEntry[] {
   const entries = new Map<string, { name: string; read: boolean; write: boolean }>();
   for (const operation of operations) {
+    if (operation.model_visible === false) continue;
     const capability = operation.capability;
     if (typeof capability !== 'string' || capability.trim() === '') continue;
+    if (!isReadOnly(operation.access) && !isWrite(operation.access)) continue;
     let entry = entries.get(capability);
     if (entry === undefined) {
       entry = { name: capability, read: false, write: false };

@@ -7,6 +7,8 @@
 本档把「真实层要验什么、每一步的期望读数、什么算通过/不算、什么情况下必须中止、证据落到哪里」
 写成可照抄的表。配套脚本 `scripts/eval/real/smoke.ts` 逐步打印与下表逐项对应的机械读数；
 本档不替代脚本，也不预授任何真实连接行为（授权门见 `docs/product/real-read-readiness.md`）。
+执行层声明面与调用面的编号判据（D1–D7、B1–B4）以 `docs/ops/execution-layer-conformance.md`
+为准——本档管逐步读数、安全硬闸与授权门，那边管判据定义。
 
 真实执行层 = **17dz**（兄弟仓 `17dz-platform`，不在本 worktree；网关 `bin/17dz`）。历史事实可考于
 `docs/history/change-safety-part01-2026-09_2026-10_2026-11_undated.md`（`bin/17dz` 调用形态）与
@@ -23,7 +25,7 @@ node --import tsx scripts/eval/real/smoke.ts
 node --import tsx scripts/eval/real/smoke.ts --run
 
 # 指定只读 operation 与参数（缺省自动挑一个 access=read 的 op）
-node --import tsx scripts/eval/real/smoke.ts --run --op=<只读op> --arg <k>=<v>
+node --import tsx scripts/eval/real/smoke.ts --run --op=<只读op> --arg=<k>=<v>
 ```
 
 配置源复用仓内既有加载链（`explicitConfigFrom` + `loadConfig`）：显式 `--config=<path>` /
@@ -38,12 +40,12 @@ node --import tsx scripts/eval/real/smoke.ts --run --op=<只读op> --arg <k>=<v>
 | `--run` | 真跑：先 discovery，确认 `access=read` 后只调只读 operation |
 | `--config=<path>` | 部署配置（复用既有加载链） |
 | `--op=<name>` | 指定要探的只读 operation（缺省自动选一个 `access=read`） |
-| `--arg <k>=<v>` | 传给该 operation 的参数（可重复） |
+| `--arg=<k>=<v>` | 传给该 operation 的参数（可重复；解析器只认带等号的写法） |
 | `--out=<path>` | 证据落点（缺省 `.runtime/real-smoke/readings.json`） |
 
 **安全硬闸（唯一的执行入口收口点）**：脚本对每一次即将发起的 operation 调用先查
 执行层自报清单的 `access`，凡 `access != read`（含未声明 / 未登记）**当场抛出 SmokeAbort 并中止**
-（exit 2），打印中止原因——不依赖模型或人记得。硬闸实现见 `scripts/eval/real/smoke.ts:135`。
+（exit 2），打印中止原因——不依赖模型或人记得。硬闸实现见 `scripts/eval/real/smoke.ts:169`。
 脚本**不存在 `--allow-write`**：任何想让它调写操作的人都必须显式改代码，改了也仍被这道闸挡下。
 
 **只读纪律**：脚本启动的第一件事就是 `operation list --json`（经装配同源的 `resolveExecutionFace`，
@@ -70,7 +72,7 @@ node --import tsx scripts/eval/real/smoke.ts --run --op=<只读op> --arg <k>=<v>
 ### 3.1 retryable 语义
 
 - **怎么验**：`--run` 的 S4 调一个只读 op，打印失败回执里的 `error.retryable`；对照契约缺省
-  （`packages/contracts/src/execution-contract.ts:131`：**未声明 = 不可重试**）与宿主确定性失败守卫
+  （`packages/contracts/src/execution-contract.ts:179`：**未声明 = 不可重试**）与宿主确定性失败守卫
   （`retryable !== true` 即锁住该 (operation, 对象)、本回合不再撞）。
 - **通过判据**：失败回执带结构化 `code`；若出现 `retryable`，其值必须是布尔，且 `true` 只用于瞬时
   故障（超时 / 网关暂不可用 / 被中断）；参数错、对象不存在等确定性失败应为 `false` 或**不声明**。
@@ -162,10 +164,10 @@ node --import tsx scripts/eval/real/smoke.ts --run --op=<只读op> --arg <k>=<v>
 
 ## 7. 指针
 
-- 脚本与硬闸：`scripts/eval/real/smoke.ts:135`（`assertReadOnlyCall` 只读硬闸）、
+- 脚本与硬闸：`scripts/eval/real/smoke.ts:169`（`assertReadOnlyCall` 只读硬闸）、
   `scripts/ask-runtime.ts:502`（`resolveExecutionFace`：只读集合由 `access=read` 派生）、
-  `packages/agent/src/dummy-cli-client.ts:82`（`readOnlyOperationNames`：清单 `access` 的消费口径）。
-- 契约与生效语义：`packages/contracts/src/execution-contract.ts:131`（retryable 缺省 = 不可重试）；
+  `packages/agent/src/dummy-cli-client.ts:107`（`readOnlyOperationNames`：清单 `access` 的消费口径）。
+- 契约与生效语义：`packages/contracts/src/execution-contract.ts:179`（retryable 缺省 = 不可重试）；
   `docs/architecture/contract.md`（契约语义面）。
 - 宿主侧边界：`packages/agent/src/worker-env.ts:27`（子进程 env 白名单）、
   `apps/server/server.ts:882`（群主体派生）、`docs/architecture/permissions.md`（权限三层）。
