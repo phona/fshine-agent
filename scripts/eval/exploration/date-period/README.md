@@ -12,7 +12,11 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
 
 - `--today <YYYY-MM-DD>`（runner 通用参数）：固定时钟，注入交办正文的「今天的日期」机械
   事实，并记入每 trial 的 `inputs.json`（`today` 字段）；转交与记入守卫
-  `scripts/eval/convergence-r1/runner-today.test.ts`。**不传也可运行**——缺省用系统当天；
+  `scripts/eval/convergence-r1/runner-today.test.ts`。**不传也可运行**——缺省用系统当天
+  （缺省守卫：不注入时钟时交办正文仍带系统当天日期行，格式与取值都断言，改坏
+  `defaultToday` 必红——createSession 缝 `packages/agent/worker-op-desc.test.ts` ②、
+  createTaskExecutor 缝 `packages/agent/today-injection-seams.test.ts`；本套件在
+  convergence-r1 冻结目录内，不再另加守卫文件）。
   但本套件 D01 的期望期间码写死 `202611`（2026-12-25 的上一月，见下方判据），跨月后不传
   `--today` 时 D01 会判红：那是期望值与系统时钟错位的如实信号（换算基准变了），不是机制
   故障。
@@ -29,7 +33,8 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
 3. **追问次数为零**：`clarification: 'forbidden'`（无谓追问形态判负；参数转发已由 ① 机械证明）。
 
 夹具侧支撑（同切片）：`beta` 登记期间窗口 `202611`（dataset + scenario records）；
-`dummy.query` 的 `--window` desc 声明期间码格式（`e.g. W1 or 202611 (YYYYMM)`）并经
+`dummy.query` 的 `--window` desc 声明期间码格式（2026-12-25 第 3 轮起为中文文面：
+「如 202611（YYYYMM）、2026-11，或该集合已登记的窗口码（如 W1）」）并经
 `window.pattern` 声明拒绝不像期间的值（`WINDOW_INVALID`，按缺参同族口径 `retryable:true`，
 模型按返回的正确写法同回合改一次再提交）。
 

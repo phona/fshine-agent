@@ -80,4 +80,42 @@ describe('TaskExecutorOptions.today：后台 Worker 交办正文携带注入日�
     // 后台交办正文带日期机械事实行，且值 = 注入值（不是系统当天——那正是删掉注入后的退化形状）。
     expect(texts[0]).toContain(`今天的日期：${INJECTED_TODAY}`);
   });
+
+  // 「缺省 = 系统当天」（contract.md §5、date-period README）的后台缝守卫：不注入 today 时
+  // 委派正文仍带日期机械事实行，且值 = 系统当天（格式与取值都断言）。与上一条互为镜像：
+  // 注入值取过去的固定日期、缺省取运行时刻的系统日期，两条方向相反，删注入或改坏
+  // defaultToday 必有一条红（defaultToday 返回空串 → 日期行整行消失 → 本条红）。
+  // createSession 缝的同款守卫见 packages/agent/worker-op-desc.test.ts ②。
+  it('不注入 today 时，后台委派正文带系统当天的日期行（格式与取值）', async () => {
+    const systemDate = (): string => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    };
+    const before = systemDate();
+    const worker = capturingWorkerDriver();
+    const executor = await createTaskExecutor({
+      client: new FakeClient(),
+      allowedOperations: ['dummy.query'],
+      workerDriver: worker.driver,
+      registry: createTaskRegistry(),
+      workerTurnMs: 30_000,
+      // 不注入 today：走 defaultToday 缺省（系统当天）。
+    });
+    await executor.execute(
+      {
+        taskId: 't-today-default',
+        principalId: 'wecom:today-default',
+        sessionId: 'conv-today-default',
+        request: '查 beta 上个月的记录',
+      },
+      { signal: new AbortController().signal },
+    );
+    const after = systemDate();
+    const texts = worker.texts();
+    expect(texts.length).toBeGreaterThan(0);
+    const match = (texts[0] ?? '').match(/今天的日期：(\d{4}-\d{2}-\d{2})/);
+    expect(match, '后台委派正文带「今天的日期：YYYY-MM-DD」行').not.toBeNull();
+    // 取值 = 系统当天（容许测试跨零点：等于运行前后任一天的本地日期）。
+    expect([before, after], '日期值 = 系统当天').toContain(match![1]!);
+  });
 });

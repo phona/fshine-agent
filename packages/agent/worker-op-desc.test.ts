@@ -135,16 +135,29 @@ describe('① 参数说明逐字透传（真夹具清单 → 适配器 → op_* 
     expect(prepare).toBeDefined();
     const properties = prepare!.inputSchema.properties as Record<string, { description?: unknown }>;
     expect(typeof properties['records']?.description).toBe('string');
-    expect(properties['records']?.description).toBe('要新增的记录：结构化数组，每项 {name, value}；宿主会按此 schema lint 后物化成文件，并把路径交给执行层（模型不手拼 JSON 字符串）。单次最多 500 条（执行层单次写入上限），超过会被拒绝。省略则按 --count 由平台自动生成占位记录');
+    // 逐字：与声明原件同源对照（2026-12-25 第 3 轮改写文面后不再硬编码文案，防文案再动时断言失真）。
+    const listing = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'platforms', 'dummy-platform', 'capabilities.json'), 'utf8'),
+    ) as { operations: Array<{ name: string; args?: { positional?: Array<{ name?: string; desc?: string }> } }> };
+    const declaredPrepare = listing.operations.find((operation) => operation.name === 'dummy.prepare')!;
+    const recordsDecl = declaredPrepare.args!.positional!.find((entry) => entry.name === 'records')!;
+    expect(properties['records']?.description).toBe(recordsDecl.desc);
   });
 
-  it('工具说明用 label：op_dummy_query 的 description 携带执行层 label（既有行为钉住）', async () => {
+  it('工具说明用 label：op_dummy_query 的 description 携带执行层 label（与声明原件同源逐字对照）', async () => {
     const stateDir = tempDir('op-desc-state-');
     const client = createDummyCliClient({ root: FIXTURE_ROOT, gateway: 'bin/dummy', stateDir, env: baseEnv() });
     const manifest = await client.capabilities();
     const tools = workerOperationTools(manifest);
     const query = tools.find((tool) => tool.name === 'op_dummy_query');
-    expect(query!.description).toContain('query records');
+    expect(query).toBeDefined();
+    // 与声明原件的 labels 旁表同源：工具说明逐字携带执行层 label（2026-12-25 第 3 轮改中文后仍钉住该行为）。
+    const listing = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'platforms', 'dummy-platform', 'capabilities.json'), 'utf8'),
+    ) as { labels?: Record<string, string> };
+    const declaredLabel = listing.labels?.['dummy.query'];
+    expect(typeof declaredLabel).toBe('string');
+    expect(query!.description).toContain(declaredLabel!);
   });
 
   it('执行层未声明 desc 的参数：schema 不出现 description 键（缺省 = 与切片前逐字节一致）', async () => {
@@ -234,6 +247,38 @@ describe('② 交办里写今天的日期（可注入时钟）', () => {
     const texts = worker.texts();
     expect(texts.length).toBeGreaterThan(0);
     expect(texts[0]).toContain('今天的日期：2026-12-25');
+  });
+
+  // 「缺省 = 系统当天」（contract.md §5、date-period README）的守卫：不注入时钟时，
+  // 交办正文仍带日期机械事实行，且值 = 系统当天（格式与取值都断言）。
+  // 绊线：把 defaultToday 改坏（返回空串）本用例必红——空串按缺省口径不写日期行；
+  // 删掉 `?? defaultToday` 的接线则 undefined() 直接抛错，同样红。后台风
+  // （createTaskExecutor）同款守卫见 packages/agent/today-injection-seams.test.ts。
+  it('缺省时钟 = 系统当天：不注入 today 时交办正文带系统日期行（格式与取值）', async () => {
+    const systemDate = (): string => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    };
+    const before = systemDate();
+    const worker = capturingWorkerDriver();
+    const session = await createSession({
+      principalId: 'wecom:user-a',
+      sessionId: 'conv-desc-date-default',
+      client: new FakeClient(),
+      allowedOperations: ['dummy.query'],
+      mainDriver: delegatingMainDriver(),
+      workerDriver: worker.driver,
+      mainSystemPrompt: 'main',
+      // 不注入 today：走 defaultToday 缺省（系统当天）。
+    });
+    await session.send('查一下 beta 上个月的记录');
+    const after = systemDate();
+    const texts = worker.texts();
+    expect(texts.length).toBeGreaterThan(0);
+    const match = (texts[0] ?? '').match(/今天的日期：(\d{4}-\d{2}-\d{2})/);
+    expect(match, '交办正文带「今天的日期：YYYY-MM-DD」行').not.toBeNull();
+    // 取值 = 系统当天（容许测试跨零点：等于运行前后任一天的本地日期）。
+    expect([before, after], '日期值 = 系统当天').toContain(match![1]!);
   });
 
   // 「宿主只给事实，不替 Worker 换算」（contract.md §5 与 renderWorkerDelegation 注释）的守卫：
