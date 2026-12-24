@@ -10,8 +10,12 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
   --today 2026-12-25 --trials 1
 ```
 
-- `--today <YYYY-MM-DD>`（runner 通用参数，本套件必传）：固定时钟，注入交办正文的
-  「今天的日期」机械事实，并记入每 trial 的 `inputs.json`（`today` 字段）。
+- `--today <YYYY-MM-DD>`（runner 通用参数）：固定时钟，注入交办正文的「今天的日期」机械
+  事实，并记入每 trial 的 `inputs.json`（`today` 字段）；转交与记入守卫
+  `scripts/eval/convergence-r1/runner-today.test.ts`。**不传也可运行**——缺省用系统当天；
+  但本套件 D01 的期望期间码写死 `202611`（2026-12-25 的上一月，见下方判据），跨月后不传
+  `--today` 时 D01 会判红：那是期望值与系统时钟错位的如实信号（换算基准变了），不是机制
+  故障。
 - 冻结：`node --import tsx scripts/eval/exploration/freeze.ts scripts/eval/exploration/date-period`
   （本套件 `criteria.lock` 已生成；冻结后不得改 cases/判据，runner 校验两聚合哈希，不一致拒绝运行）。
 

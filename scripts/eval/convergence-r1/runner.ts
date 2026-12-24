@@ -80,7 +80,7 @@ interface CliArgs {
   today?: string;
 }
 
-function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
+export function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
   const args: CliArgs = { cases: [], trials: 1, concurrency: 1, judgeSelftest: false };
   const readValue = (index: number, flag: string): string | { error: string } => {
     const value = argv[index + 1];
@@ -417,7 +417,7 @@ export function scanTrialLeaks(
   };
 }
 
-async function runTrial(options: TrialOptions): Promise<void> {
+export async function runTrial(options: TrialOptions): Promise<void> {
   const { caseDef, trial, trialDir, runId, frozen } = options;
   rmSync(trialDir, { recursive: true, force: true });
   mkdirSync(trialDir, { recursive: true });
@@ -1179,7 +1179,15 @@ function runJudgeExisting(runDir: string): number {
   return nondeterministic ? 2 : exitCode;
 }
 
-await main().catch((error: unknown) => {
-  console.error('eval:user 运行失败：', error instanceof Error ? error.stack ?? error.message : String(error));
-  process.exitCode = 2;
-});
+// CLI guard（worker-manifest-delivery 切片守卫补齐）：仅当作为主模块被直接运行
+// （`node --import tsx runner.ts …`，即 npm run eval:user 的形状）时才进 main；
+// 被 guard 测试（runner-today.test.ts）import 时不再触发全量评测。CLI 行为零变化
+// （守卫 scripts/p0-runner-lock.test.ts 的 spawn 子进程路径钉住这一点）。
+const invokedAsMainModule = process.argv[1] !== undefined
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedAsMainModule) {
+  await main().catch((error: unknown) => {
+    console.error('eval:user 运行失败：', error instanceof Error ? error.stack ?? error.message : String(error));
+    process.exitCode = 2;
+  });
+}

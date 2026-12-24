@@ -47,7 +47,7 @@
 
 生产面只有一条装配链 `assembleSessionCore`（`scripts/ask-runtime.ts:598`），顺序固定：stateDir/审计路径 → 隔离断言 → 执行面 → 底账 → Main 技能/角色 → 驱动 → `createSession`（`:600-620`）。Worker 域技能加载已删（2026-12-25 worker-manifest-delivery 切片）：没有 `loadWorkerSkills`、没有配置键 `skillRoots`，交办文本不再注入「## 域技能：」——Worker 的业务知识由执行层经 `operation list` 的 label/desc 自述透传（守卫：`packages/agent/worker-op-desc.test.ts` 的删链守卫——类型面无 `skillRoots`/`workerSkills`、模块无 `loadWorkerSkills`、旧 YAML 已删键原样忽略，复活即红；`packages/core/config.test.ts` 登记 D-055 退役）。入口差异全经输入面注入：`apps/server/server.ts:363`、`scripts/eval/convergence-r1/runner.ts:383`、`scripts/ask-replay.ts:588`、`scripts/ask.ts:212`。第二份装配会让允许集合派生、资源策略解析、拒绝话术各漂各的，产生「写着不生效」的假配置/假拒绝。
 
-交办正文的日期是机械事实（同切片）：`renderWorkerDelegation` 在任务正文后写一行「今天的日期：YYYY-MM-DD」，日期来自可注入时钟（`RuntimeOptions.today` / `TaskExecutorOptions.today` / server `deps.today` / 评测入口 `--today`；缺省 = 系统当天）。宿主只给事实，相对期间的换算归 Worker（守卫：`packages/agent/worker-op-desc.test.ts` 日期用例；`scripts/eval/wecom-sim/cases-o-date.test.ts` W-45——脚本模型按该事实换算 202611，事实缺失用例即红）。
+交办正文的日期是机械事实（同切片）：`renderWorkerDelegation` 在任务正文后写一行「今天的日期：YYYY-MM-DD」，日期来自可注入时钟（缺省 = 系统当天；四条缝各有守卫：`RuntimeOptions.today` → `packages/agent/worker-op-desc.test.ts` ②、`TaskExecutorOptions.today` → `packages/agent/today-injection-seams.test.ts`、server `deps.today` 两处装配 → `apps/server/server-today-assembly.test.ts`、评测入口 `--today` → `scripts/eval/convergence-r1/runner-today.test.ts`）。宿主只给事实，相对期间的换算归 Worker（守卫：`packages/agent/worker-op-desc.test.ts`「宿主不替 Worker 换算」用例——用户原话不含期间码时，正文不出现宿主自算的六位期间码；`scripts/eval/wecom-sim/cases-o-date.test.ts` W-45——脚本模型按该事实换算 202611，事实缺失用例即红）。
 
 守卫 `scripts/p0-assembly-single-point.test.ts`：装配符号各只命中一个生产文件（`:171-184`）；六个入口沿相对导入图都到达该文件（`:186-193`）；五门拒绝话术各只一个生产文件（`:195-200`）。
 ## 6. 现行变更安全不变量（唯一提炼面）

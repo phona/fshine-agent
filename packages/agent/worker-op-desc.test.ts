@@ -24,6 +24,7 @@ import { createDummyCliClient } from './src/dummy-cli-client';
 import {
   createSession,
   renderWorkerDelegation,
+  workerOperationTool,
   workerOperationTools,
   type RuntimeOptions,
   type TaskExecutorOptions,
@@ -167,6 +168,32 @@ describe('① 参数说明逐字透传（真夹具清单 → 适配器 → op_* 
     const properties = tools[0]!.inputSchema.properties as Record<string, Record<string, unknown>>;
     expect(Object.hasOwn(properties['collection'] ?? {}, 'description')).toBe(false);
   });
+
+  // contracts 注释（execution-contract.ts 的 ExecutionArgDeclaration.desc）曾说
+  // 「缺省/非字符串/空串 = 字段不出现」——只有「缺省」成立。以下两条按 argJsonSchema 的
+  // 实际行为钉住空串与非字符串分支（执行层是外部进程，清单 JSON 不受 TS 类型面约束，
+  // 这两个值运行时真实可达）；注释已改为与行为一致，这两条守卫防注释再次漂移。
+  it('desc 为空串：description 键出现且值为空串（argJsonSchema 只对 undefined 省略）', () => {
+    const tool = workerOperationTool({
+      name: 'stub.blank',
+      label: 'blank',
+      args: [{ name: '--collection', required: true, desc: '' }],
+    });
+    const properties = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
+    expect(Object.hasOwn(properties['collection'] ?? {}, 'description')).toBe(true);
+    expect(properties['collection']!['description']).toBe('');
+  });
+
+  it('desc 为非字符串（如数字）：原样进 description（逐字透传不整形）', () => {
+    const tool = workerOperationTool({
+      name: 'stub.numeric',
+      label: 'numeric',
+      args: [{ name: '--collection', required: true, desc: 42 as unknown as string }],
+    });
+    const properties = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
+    expect(Object.hasOwn(properties['collection'] ?? {}, 'description')).toBe(true);
+    expect(properties['collection']!['description']).toBe(42);
+  });
 });
 
 describe('② 交办里写今天的日期（可注入时钟）', () => {
@@ -207,6 +234,26 @@ describe('② 交办里写今天的日期（可注入时钟）', () => {
     const texts = worker.texts();
     expect(texts.length).toBeGreaterThan(0);
     expect(texts[0]).toContain('今天的日期：2026-12-25');
+  });
+
+  // 「宿主只给事实，不替 Worker 换算」（contract.md §5 与 renderWorkerDelegation 注释）的守卫：
+  // 交办正文是宿主自己生成的文本，对它做机械检查是允许的（不是模型行为判据）。
+  // 想拦的失败形态：宿主把「上个月」这类相对期间自己换算成六位期间码写进正文（越权替模型
+  // 换算，模型就被剥夺了按机械事实自行推理的面）；判据红线允许这类格式检查（YYYYMM 数字形状），
+  // 且只针对宿主生成面，不判模型输出。误伤面：用户原话自带期间码时正文照常透传——见下一
+  // 条对照用例（负例绊线：有人「顺手」过滤原话期间码也会红）。
+  it('宿主不替 Worker 换算：用户原话不含期间码时，正文不出现宿主自算的六位期间码', () => {
+    const text = renderWorkerDelegation({ task: '查 beta 上个月的记录', manifest, today: '2026-12-25' });
+    // 宿主若替模型把「上个月」换算成 202611 并写进正文，这里必红。
+    expect(text).not.toContain('202611');
+    // 通用形状：整份宿主生成文本里没有任何六位数字串（日期行 YYYY-MM-DD 带连字符，不匹配）。
+    expect(/\d{6}/.test(text)).toBe(false);
+  });
+
+  it('对照（负例绊线）：用户原话自带期间码时照常逐字透传——宿主不加、也不删', () => {
+    const text = renderWorkerDelegation({ task: '查 beta 202611 的记录', manifest, today: '2026-12-25' });
+    // 原话里的 202611 来自用户，必须原样保留（宿主不是过滤器）；它不是宿主算的。
+    expect(text).toContain('查 beta 202611 的记录');
   });
 });
 

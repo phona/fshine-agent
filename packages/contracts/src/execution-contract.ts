@@ -50,8 +50,10 @@ export interface ExecutionArgDeclaration {
   /**
    * 参数说明（可选，执行层自述的 `desc`）：执行层给调用方的一句话填参说明。宿主**逐字透传**
  * 进调用方工具 schema 的 description——不解释、不补写、不校验内容（宿主不按描述猜语义，
- * 是判据红线，所以描述只过手不过脑）；缺省/非字符串/空串 = 字段不出现（工具面与无描述时
- * 逐字节一致）。
+ * 是判据红线，所以描述只过手不过脑）。分支行为（按 argJsonSchema 实际行为如实描述，
+ * 守卫：`packages/agent/worker-op-desc.test.ts` 的空串/非字符串用例）：仅缺省 = 字段不
+ * 出现（工具面与无描述时逐字节一致）；其余值**原样进 description**——执行层是外部进程，
+ * 清单 JSON 不受本类型面约束，空串与非字符串运行时真实可达。
    */
   desc?: string;
   /**
