@@ -54,7 +54,7 @@
     "PLAN_NOT_PENDING": "Plan is not pending activation.",
     "COLLECTION_FAULT": "That collection cannot be read in its current state. Report the failure as-is.",
     "INVALID_ARGUMENT": "Provide a string value for the named argument.",
-    "WINDOW_INVALID": "Use a period or window code, such as 202611 (YYYYMM), 2026-11, or a declared code like W1 / R1.",
+    "WINDOW_INVALID": "Use a period or window code, such as 202611 (YYYYMM), or a declared code like W1.",
     "WHERE_INVALID": "Filter with a single --where <dimension>=<value> pair using one of the collection's declared dimension values.",
     "MISSING_INPUT": "Provide the missing input for this collection and retry the same task.",
     "DELAY_INVALID": "--delay-ms takes an integer number of milliseconds (0..60000).",
@@ -98,7 +98,7 @@
       ],
       "invalidPattern": {
         "code": "WINDOW_INVALID",
-        "message": "Argument {{arg.name}} value \"{{arg.value}}\" is not a valid period/window code. Use a code such as 202611 (YYYYMM), 2026-11, or a declared code like W1 / R1."
+        "message": "Argument {{arg.name}} value \"{{arg.value}}\" is not a valid period/window code. Use a code such as 202611 (YYYYMM), or a declared code like W1."
       },
       "source": {
         "keys": [
@@ -112,7 +112,7 @@
           "--window",
           "--round"
         ],
-        "pattern": "^[A-Za-z]?[0-9][0-9A-Za-z-]*$"
+        "pattern": "^(?:[0-9]{6}|[0-9]{4}-[0-9]{2}|[A-Za-z][0-9][0-9A-Za-z]*)$"
       },
       "invalidArg": {
         "code": "INVALID_ARGUMENT",
@@ -377,7 +377,7 @@
             "flag": "--window",
             "required": false,
             "style": "code",
-            "desc": "期间或窗口码：如 202611（YYYYMM）、2026-11，或该集合已登记的窗口码（如 W1）。必须是该集合登记过的窗口；窗口下没有数据时返回 not_found 并附可用窗口列表。格式不像期间/窗口码的会被拒并给出正确写法，按提示改后重试；个别集合的窗口取值是维度值别名，可用取值随返回给出"
+            "desc": "期间或窗口码：如 202611（YYYYMM），或该集合已登记的窗口码（如 W1）。必须是该集合登记过的窗口；该集合没有登记你填的窗口时返回 not_found 并附可用窗口列表，以列表为准（有的集合登记的是别的写法）。格式不像期间/窗口码的会被拒并给出正确写法；个别集合的窗口取值是维度值别名，可用取值随返回给出"
           },
           {
             "flag": "--delay-ms",
@@ -738,7 +738,7 @@
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "轮次码（如 R1）；必须是该议题已登记的轮次，轮次下没有数据时返回 not_found 并附可用轮次列表"
+            "desc": "轮次码（如 W1）；必须是该议题已登记的轮次，轮次下没有数据时返回 not_found 并附可用轮次列表"
           }
         ]
       },
@@ -807,7 +807,7 @@
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "写入的轮次码（如 R1），缺省 W1"
+            "desc": "写入的轮次码（如 W1），缺省 W1"
           },
           {
             "flag": "--count",
@@ -855,7 +855,7 @@
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "写入的轮次码（如 R1），缺省 W1；须与预备时声明的轮次一致，不一致提交会被拒"
+            "desc": "写入的轮次码（如 W1），缺省 W1；须与预备时声明的轮次一致，不一致提交会被拒"
           },
           {
             "flag": "--count",

@@ -15,8 +15,10 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
   `scripts/eval/convergence-r1/runner-today.test.ts`。**不传也可运行**——缺省用系统当天
   （缺省守卫：不注入时钟时交办正文仍带系统当天日期行，格式与取值都断言，改坏
   `defaultToday` 必红——createSession 缝 `packages/agent/worker-op-desc.test.ts` ②、
-  createTaskExecutor 缝 `packages/agent/today-injection-seams.test.ts`；本套件在
-  convergence-r1 冻结目录内，不再另加守卫文件）。
+  createTaskExecutor 缝 `packages/agent/today-injection-seams.test.ts`）。本套件不在
+  convergence-r1 冻结目录内：它在 `scripts/eval/exploration/date-period`，按 exploration
+  套件规则冻结（下方 freeze 命令）、自带 `criteria.lock`（runner 校验两聚合哈希，
+  不一致拒绝运行）。
   但本套件 D01 的期望期间码写死 `202611`（2026-12-25 的上一月，见下方判据），跨月后不传
   `--today` 时 D01 会判红：那是期望值与系统时钟错位的如实信号（换算基准变了），不是机制
   故障。
@@ -33,10 +35,13 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
 3. **追问次数为零**：`clarification: 'forbidden'`（无谓追问形态判负；参数转发已由 ① 机械证明）。
 
 夹具侧支撑（同切片）：`beta` 登记期间窗口 `202611`（dataset + scenario records）；
-`dummy.query` 的 `--window` desc 声明期间码格式（2026-12-25 第 3 轮起为中文文面：
-「如 202611（YYYYMM）、2026-11，或该集合已登记的窗口码（如 W1）」）并经
-`window.pattern` 声明拒绝不像期间的值（`WINDOW_INVALID`，按缺参同族口径 `retryable:true`，
-模型按返回的正确写法同回合改一次再提交）。
+`dummy.query` 的 `--window` 说明、`WINDOW_INVALID` 提示与 `window.pattern` 三处同口径。
+说明文面不在此逐字引用：看
+`scripts/eval/fixtures/platforms/dummy-platform/capabilities.json` 的对应字段
+（`operations` 中 `dummy.query` 的 `--window` desc、`errorCatalog.WINDOW_INVALID`、
+`reads["dummy.query"].invalidPattern.message`）；形状与依据守卫在
+`scripts/eval/fixtures/dummy-platform-window-shape.test.ts`；`WINDOW_INVALID` 的
+`retryable:true` 是机械事实，落在夹具 `runtime/errors.cjs` 的 `RETRYABLE_ARG_CODES`。
 
 ## 基线读数（2026-12-25，step-3.7-flash @ api.stepfun.com，`--today 2026-12-25 --trials 2`，全样本保留）
 
