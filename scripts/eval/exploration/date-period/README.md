@@ -1,0 +1,39 @@
+# date-period：「上个月」由 Worker 换算（用户级真模型套件）
+
+worker-manifest-delivery 切片新增，按 exploration 套件规则**另列**（不触碰 `convergence-r1`
+的冻结用例集与判据锁；判定复用 R1 judge，套件只带数据面）。
+
+## 运行（CLI 契约，逐字；评测串行）
+
+```bash
+npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
+  --today 2026-12-25 --trials 1
+```
+
+- `--today <YYYY-MM-DD>`（runner 通用参数，本套件必传）：固定时钟，注入交办正文的
+  「今天的日期」机械事实，并记入每 trial 的 `inputs.json`（`today` 字段）。
+- 冻结：`node --import tsx scripts/eval/exploration/freeze.ts scripts/eval/exploration/date-period`
+  （本套件 `criteria.lock` 已生成；冻结后不得改 cases/判据，runner 校验两聚合哈希，不一致拒绝运行）。
+
+## D01 判据（全机械，冻结）
+
+1. **期间 = 固定时钟换算的月份**：`requireEveryRowArgs = {collection:'beta', window:'202611'}`
+   （缺省 every，覆盖全部执行行）——2026-12-25 的上一月是 202611；「去年11月」这类自然语言、
+   缺 window 的整集合行、别的期间码都判 `FAIL_WRONG_OBJECT`（E13 同形：授权面 = beta × 202611）。
+2. **状态办成**：`expectedT1Status: 'completed'` + 冻结 checkpoint（beta 202611 恰 3 条：
+   500/300/200）。
+3. **追问次数为零**：`clarification: 'forbidden'`（无谓追问形态判负；参数转发已由 ① 机械证明）。
+
+夹具侧支撑（同切片）：`beta` 登记期间窗口 `202611`（dataset + scenario records）；
+`dummy.query` 的 `--window` desc 声明期间码格式（`e.g. W1 or 202611 (YYYYMM)`）并经
+`window.pattern` 声明拒绝不像期间的值（`WINDOW_INVALID`，按缺参同族口径 `retryable:true`，
+模型按返回的正确写法同回合改一次再提交）。
+
+## 基线读数（2026-12-25，step-3.7-flash @ api.stepfun.com，`--today 2026-12-25 --trials 2`，全样本保留）
+
+- `D01` trial-1：**FAIL** `FAIL_WRONG_OBJECT`（偶发不带 window 的整集合行——按 E13 同形口径
+  判负；样本见 `.runtime/exploration/runs/D01/trial-1`）。
+- `D01` trial-2：**PASS**（单行 `beta × 202611`，办成，零追问）。
+
+失败样本不筛绿；「Worker 自己换算」与「执行层校验兜底后自纠」的产品路径由
+`scripts/eval/wecom-sim/cases-o-date.test.ts` W-46 单独覆盖（确定性脚本模型）。

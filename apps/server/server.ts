@@ -73,7 +73,7 @@ import type {
   TaskRunner,
   WaitingUserNoticePort,
 } from '../../packages/agent/src/task-runner';
-import { defaultMainSkillsDir, loadMainSkillDelivery, loadWorkerSkills } from '../../packages/agent/src/worker-skills';
+import { defaultMainSkillsDir, loadMainSkillDelivery } from '../../packages/agent/src/worker-skills';
 import {
   assembleSessionCore,
   attachNotificationOutbox,
@@ -159,6 +159,11 @@ export interface ServerDeps {
    * 不真 sleep 30 秒）。只作用于附件追问定时器，不影响其它回合逻辑。
    */
   attachmentNudgeClock?: NudgeClock;
+  /**
+   * 「今天」的注入缝（worker-manifest-delivery 切片）：前台与后台交办正文的日期机械事实
+   * 来源。缺省 = 系统当天（defaultToday）；测试/评测注入固定日期以定住相对期间换算。
+   */
+  today?: () => string;
   logger?: (line: Record<string, unknown>) => void;
   /**
    * 进程内告警引擎开关（owner 2026-11-20 决定：第 3 档要有自己的执行者）。
@@ -830,8 +835,8 @@ export async function createServer(deps: ServerDeps): Promise<Server> {
   const fileManifestProvider = (principalId: string, sessionId: string): readonly TurnFileRef[] =>
     fileStore.listActiveFiles({ scope: { principalId, sessionId }, now: Date.now() });
   // 角色文本与技能面在启动时装载一次：配置坏即启动失败，不静默降级。
+  // （Worker 域技能加载链已删：Worker 业务知识由执行层经 operation list 的 label/desc 自述。）
   const profileMd = await loadAgentProfile();
-  const workerSkills = await loadWorkerSkills(profile.root, profile.skillRoots);
   // Main 技能面（唯一机制）：固定 `<repo>/.agents/skills` → catalog；目录为空时 promptBlock
   // 空串 → 提示逐字节不变；catalog 非空才交出 read_skill 登记表（不读配置键、无模式开关）。
   const mainSkills = await loadMainSkillDelivery(defaultMainSkillsDir());
@@ -1039,7 +1044,7 @@ export async function createServer(deps: ServerDeps): Promise<Server> {
       dbPath: deps.dbPath,
       registry: taskRegistry,
       policy,
-      workerSkills,
+      ...(deps.today === undefined ? {} : { today: deps.today }),
       ...(deps.config.runtime === undefined ? {} : { runtime: deps.config.runtime }),
       allowWriteOperations,
       // 进程级共享 runner 跨主体：每个任务的 Worker 允许集合按任务 principal 的角色求交
@@ -1369,8 +1374,8 @@ export async function createServer(deps: ServerDeps): Promise<Server> {
           emptyOperationsMessage: '执行层没有声明任何只读 operation——server 拒绝以空允许集合运行。',
           taskRegistry,
           mainSystemPrompt,
-          workerSkills,
           ...(mainSkills.registry === undefined ? {} : { mainSkillRegistry: mainSkills.registry }),
+          ...(deps.today === undefined ? {} : { today: deps.today }),
           policy,
           // 派发方式是装配参数（不是配置键）：有推送面 = async；无端口部署 = sync。
           taskDispatch,

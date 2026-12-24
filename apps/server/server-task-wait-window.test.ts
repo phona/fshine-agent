@@ -42,7 +42,7 @@ function testConfig(runtime: RuntimeConfig): AppConfig {
       'wecom:user-a': { enabled: true },
     },
     contextProfiles: {
-      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: [] },
+      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
@@ -315,7 +315,7 @@ describe('B 切片：task_run 短等待窗口（server 装配级）', () => {
       // operator 角色 + allowWriteOperations：允许集合含写操作 dummy.commit（needs_confirmation 提案面）。
       config: {
         principals: { 'wecom:user-a': { enabled: true, role: 'operator' } },
-        contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: [] } },
+        contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' } },
         channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
         sessionTtlMs: 86_400_000,
         runtime: { allowWriteOperations: true },

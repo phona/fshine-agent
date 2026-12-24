@@ -225,7 +225,6 @@ function testConfig(): AppConfig {
       dummy: {
         root: DUMMY_PLATFORM_ROOT,
         gateway: 'bin/dummy',
-        skillRoots: ['.agents/skills-serve'],
       },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },

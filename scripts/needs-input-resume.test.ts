@@ -177,7 +177,7 @@ async function makeFixture(): Promise<Fixture> {
   const sink = new FakeSink();
   const assembled = await assembleSessionCore({
     env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TMPDIR: process.env['TMPDIR'] },
-    profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+    profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
     principalId: SCOPE.principalId,
     sessionId: SCOPE.sessionId,
     dbPath: path.join(dir, 'state.db'),
@@ -185,7 +185,6 @@ async function makeFixture(): Promise<Fixture> {
     setAuditPath: true,
     emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
     mainSystemPrompt: '（测试）Main 系统提示',
-    workerSkills: [],
     createDrivers: () => ({ mainDriver: main, workerDriver: worker }),
     createExecutionFace: async () => ({
       client,

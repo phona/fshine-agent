@@ -40,8 +40,6 @@ contextProfiles:
     root: scripts/eval/fixtures/dummy-platform
     # 相对 root 的网关调用形式（host spawn 用它，不硬编码全路径）。
     gateway: bin/dummy
-    # 运行态技能面：dummy 夹具的技能面在 .agents/skills-serve 下。
-    skillRoots: [".agents/skills-serve"]
 
 # ---- LLM（OpenAI 兼容接口） ----
 # 提交的只能是接口地址与模型名；密钥留空，由 .env 的 LLM_API_KEY 提供（.env 已 gitignored）。

@@ -603,10 +603,13 @@ export const WORKER_SYSTEM_PROMPT = [
   '- 汇报里别写内部编号、文件路径或协议字样；写成一段能直接转给别人看的事实。',
 ].join('\n');
 
-/** 装配方加载好的技能正文（Skill 优先：领域程序性知识放技能，不进宿主提示词补丁）。 */
-export interface WorkerSkill {
-  name: string;
-  content: string;
+/**
+ * 交办日期机械事实的缺省来源：系统当天（本地时区，YYYY-MM-DD）。生产不注入时用系统时钟；
+ * 测试/评测经 `today` 注入固定日期（可定住「上个月」换算的基准）。
+ */
+export function defaultToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 /**
@@ -738,8 +741,11 @@ export interface RuntimeOptions {
   workerDriver: TurnDriver;
   /** Main 系统提示（角色文本 + 工具协议，由装配方组装；写面开关决定协议文本变体）。 */
   mainSystemPrompt: string;
-  /** Worker 需嵌入本轮提示的领域技能正文（可选）。 */
-  workerSkills?: readonly WorkerSkill[];
+  /**
+   * 「今天」的注入缝（worker-manifest-delivery 切片）：交办正文的日期机械事实来源。
+   * 缺省 = `defaultToday()`（系统当天）；测试/评测注入固定日期以定住相对期间换算。
+   */
+  today?: () => string;
   /**
    * Main 可见的能力目录（可选；来自装配层按执行层 capability 声明派生，见 capability-catalog）。
    * 非空 → Main 工具面多一个只读 `capabilities`，输出只含业务名 + 读/写；空/未注入 →
@@ -1213,7 +1219,11 @@ export function workerDelegationManifest(manifest: CapabilityManifest): Capabili
 export function renderWorkerDelegation(input: {
   task: string;
   manifest: CapabilityManifest;
-  skills?: readonly WorkerSkill[];
+  /**
+   * 今天的日期（机械事实，YYYY-MM-DD；来自可注入时钟）：写进交办正文，让 Worker 把
+   * 「上个月 / 本周」这类相对期间换算成执行层要的期间码。宿主只给事实，不替它换算。
+   */
+  today?: string;
   files?: readonly TurnFileRef[];
   /** 文件引用方式（缺省 = inline run_js 原文；background 传执行层文件参数口径）。 */
   fileManifestHint?: string;
@@ -1232,6 +1242,7 @@ export function renderWorkerDelegation(input: {
   const parts = [
     '## 本次任务',
     input.task,
+    ...(input.today === undefined || input.today === '' ? [] : [`今天的日期：${input.today}`]),
     '',
     '## 可调用的操作（只能调用这里列出的操作名）',
     '```json',
@@ -1267,9 +1278,6 @@ export function renderWorkerDelegation(input: {
       '```',
       '据此核对并汇报最终事实。',
     );
-  }
-  for (const skill of input.skills ?? []) {
-    parts.push('', `## 域技能：${skill.name}`, '', skill.content);
   }
   return parts.join('\n');
 }
@@ -2677,6 +2685,9 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
     operations: manifest.operations.filter((operation) => operation.model_visible !== false),
   };
   const sessionOpToolIndex = workerOpToolIndex(workerToolManifest);
+  // 交办日期机械事实（worker-manifest-delivery 切片）：可注入时钟，缺省系统当天。
+  // 只喂事实（今天的日期），相对期间怎么换算归 Worker。
+  const todayFact = (): string => (options.today ?? defaultToday)();
   function workerExec(
     taskId: string,
     window: RuntimeAttemptWindow,
@@ -2967,7 +2978,7 @@ export async function createSession(options: RuntimeOptions): Promise<Session> {
         messages: [userMessage(renderWorkerDelegation({
           task: request,
           manifest: workerManifest,
-          ...(options.workerSkills ? { skills: options.workerSkills } : {}),
+          today: todayFact(),
           // CAP-01 S2 ①：交办副本的任务文件清单（机械事实 fileId/name/bytes）——Worker 只解析
           // 当前任务的绑定行，Main 的源 fileId 不进 Worker 转录（v8 §4）。
           ...(copiedInputs.length > 0
@@ -3507,11 +3518,16 @@ export function workerVisibleArgs(operation: {
     .map((declaration) => ({ field: declaration.name.replace(/^--/, ''), declaration }));
 }
 
-/** schema 里单个参数的类型：payload.schema 优先，否则按声明 type 粗分。 */
+/** schema 里单个参数的类型：payload.schema 优先，否则按声明 type 粗分；执行层声明的说明（desc）逐字进 description。 */
 function argJsonSchema(arg: ExecutionArgDeclaration): Record<string, unknown> {
-  if (arg.payload?.schema !== undefined) return arg.payload.schema as Record<string, unknown>;
+  if (arg.payload?.schema !== undefined) {
+    return {
+      ...(arg.payload.schema as Record<string, unknown>),
+      ...(arg.desc === undefined ? {} : { description: arg.desc }),
+    };
+  }
   const schema: Record<string, unknown> = { type: arg.type === 'number' ? 'number' : arg.type === 'array' ? 'array' : 'string' };
-  return schema;
+  return arg.desc === undefined ? schema : { ...schema, description: arg.desc };
 }
 
 export function workerOperationTool(operation: {
@@ -3697,7 +3713,11 @@ export interface TaskExecutorOptions {
   /** 允许集合（必须全部出现在能力快照里；fail-closed）。 */
   allowedOperations: readonly string[];
   workerDriver: TurnDriver;
-  workerSkills?: readonly WorkerSkill[];
+  /**
+   * 「今天」的注入缝（worker-manifest-delivery 切片）：后台 Worker 交办正文的日期机械事实
+   * 来源。缺省 = `defaultToday()`（系统当天）；测试/评测注入固定日期。
+   */
+  today?: () => string;
   /** 执行事实的记录底账（noteExecution 单一写点）。 */
   registry: TaskRegistry;
   /** 单次后台回合上限（缺省 180s，与执行侧现行缺省一致）。 */
@@ -3992,6 +4012,8 @@ export async function createTaskExecutor(options: TaskExecutorOptions): Promise<
   // 大响应文件化阈值：装配层注入解析值；未注入（测试/嵌入）用执行侧同值缺省。
   const oversizeDataBytes = options.oversizeDataBytes ?? DEFAULT_OVERSIZE_DATA_BYTES;
   const now = options.now ?? Date.now;
+  // 交办日期机械事实（worker-manifest-delivery 切片）：可注入时钟，缺省系统当天。
+  const todayFact = (): string => (options.today ?? defaultToday)();
   const readOnlyOperations = new Set(options.readOnlyOperations ?? []);
   /** 契约 v4：accepted 只允许出现在这些声明 long_running 的 operation 上。 */
   const longRunningOperations = new Set(
@@ -4357,7 +4379,7 @@ export async function createTaskExecutor(options: TaskExecutorOptions): Promise<
               ? task.request
               : renderConfirmationResumeFact(pendingConfirmation),
             manifest: workerManifest,
-            ...(options.workerSkills === undefined ? {} : { skills: options.workerSkills }),
+            today: todayFact(),
             // 后台文件面：清单只含当前任务的绑定行（交办副本/任务文件），Main 源 fileId 不进转录。
             ...(delegationFiles.length === 0
               ? {}

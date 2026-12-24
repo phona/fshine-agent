@@ -76,7 +76,7 @@ function tempDir(): string {
 function testConfig(overrides: Partial<NonNullable<AppConfig['runtime']>> = {}): AppConfig {
   return {
     principals: { [PRINCIPAL]: { enabled: true } },
-    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: [] } },
+    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' } },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
     runtime: { taskRunWaitMs: 0, ...overrides },

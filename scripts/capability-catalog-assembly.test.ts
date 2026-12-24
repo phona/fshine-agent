@@ -38,7 +38,7 @@ async function assemble(manifest: CapabilityManifest, events: ExecutionEvent[]):
     },
   };
   const assembled = await assembleSessionCore({
-    env: {}, profile: { root: dir, skillRoots: [], gateway: 'bin/dummy' },
+    env: {}, profile: { root: dir, gateway: 'bin/dummy' },
     principalId: 'wecom:p', sessionId: `s_${dirs.length}`, dbPath: path.join(dir, 'state.db'), stateDir: dir,
     emptyOperationsMessage: '空允许集合',
     mainSystemPrompt: 'SERVER_PROMPT_BYTE_FOR_BYTE',

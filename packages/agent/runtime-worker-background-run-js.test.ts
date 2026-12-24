@@ -144,7 +144,7 @@ async function runBackgroundTask(input: {
   try {
     const dispatch = await createBackgroundDispatch({
       env: { LLM_MODEL: 'test-model' },
-      profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: [] },
+      profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
       stateDir: dir,
       registry,
       policy,

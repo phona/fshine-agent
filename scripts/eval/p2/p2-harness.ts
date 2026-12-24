@@ -297,7 +297,7 @@ export async function createDummyP2Client(input: { dir: string; env?: NodeJS.Pro
   // 这里给全量进程 env 以保证网关能找到 node，白名单负责收口。
   const env = input.env ?? { ...process.env, LLM_MODEL: 'test-model' };
   const face = await resolveExecutionFace({
-    profile: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+    profile: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy' },
     env,
     stateDir: path.join(input.dir, 'state'),
     emptyOperationsMessage: '执行层没有声明任何只读 operation——P2 样本拒绝以空允许集合运行。',
@@ -367,7 +367,7 @@ function p2Config(spec: P2ServerSpec): AppConfig {
   return {
     principals,
     contextProfiles: {
-      dummy: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

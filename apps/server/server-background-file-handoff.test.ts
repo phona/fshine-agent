@@ -64,7 +64,6 @@ function testConfig(root: string): AppConfig {
       dummy: {
         root,
         gateway: 'bin/dummy',
-        skillRoots: ['.agents/skills-serve'],
         fileParams: { input: '--input', output: '--output' },
       },
     },

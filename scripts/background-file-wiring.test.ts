@@ -152,14 +152,13 @@ async function makeFixture(options: { withBridge: boolean }): Promise<Fixture> {
   const steps: MainStep[] = [];
   const assembled = await assembleSessionCore({
     env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TMPDIR: process.env['TMPDIR'] },
-    profile: { root: platformRoot, skillRoots: [] },
+    profile: { root: platformRoot },
     principalId: SCOPE.principalId,
     sessionId: SCOPE.sessionId,
     dbPath,
     stateDir: path.join(dir, 'state'),
     emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
     mainSystemPrompt: '（测试）Main 系统提示',
-    workerSkills: [],
     taskRegistry: registry,
     createDrivers: () => ({ mainDriver: scriptedMain(steps, main), workerDriver: backgroundWorker(worker) }),
     createExecutionFace: async () => ({

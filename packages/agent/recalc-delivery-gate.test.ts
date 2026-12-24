@@ -310,7 +310,7 @@ async function makeServerGateFixture(input: {
   });
   const config: AppConfig = {
     principals: { 'wecom:u': { enabled: true } },
-    contextProfiles: { dummy: { root: dir, gateway: 'bin/dummy', skillRoots: [] } },
+    contextProfiles: { dummy: { root: dir, gateway: 'bin/dummy' } },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
     // 有推送面 = 后台派发（async）；0 窗口让受理即返回，产物/话术走后台完成投递。

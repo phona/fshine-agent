@@ -408,7 +408,6 @@ describe('ask --script：坏脚本 fail-closed（exit 2，不静默降级）', (
       '  outside:',
       '    root: /tmp/p7a-outside-root',
       '    gateway: bin/dummy',
-      '    skillRoots: [".agents/skills-serve"]',
       '',
     ].join('\n'));
     const script = writeScript(dir, 'outside.yaml', [

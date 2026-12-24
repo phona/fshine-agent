@@ -157,7 +157,6 @@ async function runWriteAttempt(principalId: string, dir: string): Promise<WriteA
     emptyOperationsMessage: '执行层没有声明任何只读 operation——测试拒绝以空允许集合运行。',
     taskRegistry: createTaskRegistry(),
     mainSystemPrompt: '你是测试主 Agent。',
-    workerSkills: [],
     createDrivers: async () => ({ mainDriver: main.driver, workerDriver: withInternalExecTool(worker.driver) }),
   });
   try {

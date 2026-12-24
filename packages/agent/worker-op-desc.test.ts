@@ -1,0 +1,281 @@
+/**
+ * 清单送全（worker-manifest-delivery 切片）单元用例：
+ *   ① 参数说明逐字透传：执行层 `operation list --json` 声明的 `desc` 原样出现在 Worker
+ *      op_* 工具 schema 的 description 上——宿主不解释、不补写（判据红线：宿主不按
+ *      名字/描述猜语义，所以只透传，不加工）。
+ *   ② 工具说明用 label：op_* 工具 description 里的业务名来自执行层 label（既有行为钉住）。
+ *   ③ 缺省 desc = 字段不出现（描述缺失时工具面与切片前逐字节一致）。
+ *   ④ 交办里写今天的日期：renderWorkerDelegation 的机械事实行「今天的日期：YYYY-MM-DD」，
+ *      日期来自可注入时钟（createSession 的 `today` 注入贯穿到 Worker 委派正文）。
+ *   ⑤ 删链守卫（每条都能变红）：
+ *      · ContextProfileConfig 没有 skillRoots / knowledgePaths / sensitivePaths / workerTimeoutMs；
+ *      · loadConfig 对旧 YAML 里的 skillRoots 原样忽略（不拒启、不进 profile）；
+ *      · renderWorkerDelegation 输入没有 skills；RuntimeOptions / TaskExecutorOptions
+ *        没有 workerSkills；worker-skills 模块不再导出 Worker 装载（loadWorkerSkills）。
+ */
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ContextProfileConfig } from '@fshine/contracts';
+import { loadConfig } from '@fshine/core';
+import type { CapabilityManifest } from '@fshine/contracts/execution-contract';
+import { createDummyCliClient } from './src/dummy-cli-client';
+import {
+  createSession,
+  renderWorkerDelegation,
+  workerOperationTools,
+  type RuntimeOptions,
+  type TaskExecutorOptions,
+} from './src/execution-runtime';
+import * as workerSkillsModule from './src/worker-skills';
+import type { DriverMessage, TurnDriver, TurnDriverResult } from './src/driver-contract';
+import type { ExecutionClient, ExecutionOutcome } from '@fshine/contracts/execution-contract';
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const FIXTURE_ROOT = path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform');
+
+const stubRoots: string[] = [];
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of stubRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function baseEnv(): NodeJS.ProcessEnv {
+  return { PATH: process.env['PATH'], HOME: process.env['HOME'], TMPDIR: process.env['TMPDIR'] };
+}
+
+/** 最小执行客户端假件（单只读 operation；createSession 贯穿用）。 */
+class FakeClient implements ExecutionClient {
+  async capabilities(): Promise<CapabilityManifest> {
+    return {
+      contractVersion: 1,
+      operations: [{ name: 'dummy.query', label: 'query records', args: [{ name: '--collection', required: true }] }],
+    };
+  }
+
+  async execute(): Promise<ExecutionOutcome> {
+    return { status: 'completed', data: { ok: true } };
+  }
+}
+
+/** 一次性 Worker 驱动：记录收到的 user 消息文本后即收工（不调模型）。 */
+function capturingWorkerDriver(): { driver: TurnDriver; texts: () => string[] } {
+  const texts: string[] = [];
+  const driver: TurnDriver = {
+    async run(input): Promise<TurnDriverResult> {
+      for (const message of input.messages) {
+        const record = message as { role?: unknown; content?: unknown };
+        if (record.role !== 'user') continue;
+        const content = record.content;
+        if (typeof content === 'string') texts.push(content);
+      }
+      const message = {
+        role: 'assistant',
+        content: [{ type: 'text', text: '已查。' }],
+        timestamp: Date.now(),
+      } as unknown as DriverMessage;
+      return { text: '已查。', messages: [message] } as unknown as TurnDriverResult;
+    },
+  };
+  return { driver, texts: () => texts };
+}
+
+/** 一次性 Main 驱动：委派一次 task_run 后收汇报。 */
+function delegatingMainDriver(): TurnDriver {
+  return {
+    async run(input): Promise<TurnDriverResult> {
+      await input.exec('task_run', { task: '查询 beta 上个月的记录' });
+      const message = {
+        role: 'assistant',
+        content: [{ type: 'text', text: '已交办。' }],
+        timestamp: Date.now(),
+      } as unknown as DriverMessage;
+      return { text: '已交办。', messages: [message] } as unknown as TurnDriverResult;
+    },
+  };
+}
+
+describe('① 参数说明逐字透传（真夹具清单 → 适配器 → op_* 工具 schema）', () => {
+  it('dummy.query 的 --window / --collection desc 原样出现在 op_dummy_query 的 schema description 上', async () => {
+    const stateDir = tempDir('op-desc-state-');
+    const client = createDummyCliClient({ root: FIXTURE_ROOT, gateway: 'bin/dummy', stateDir, env: baseEnv() });
+    const manifest = await client.capabilities();
+    const tools = workerOperationTools(manifest);
+    const query = tools.find((tool) => tool.name === 'op_dummy_query');
+    expect(query).toBeDefined();
+    const properties = query!.inputSchema.properties as Record<string, { description?: unknown }>;
+    // 逐字：与执行层清单声明一字不差（先读清单原件做同源对照，防夹具文案漂移时测试失真）。
+    const listing = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'platforms', 'dummy-platform', 'capabilities.json'), 'utf8'),
+    ) as { operations: Array<{ name: string; args?: { flags?: Array<{ flag: string; desc?: string }> } }> };
+    const declaredQuery = listing.operations.find((operation) => operation.name === 'dummy.query')!;
+    const windowDecl = declaredQuery.args!.flags!.find((flag) => flag.flag === '--window')!;
+    const collectionDecl = declaredQuery.args!.flags!.find((flag) => flag.flag === '--collection')!;
+    expect(typeof windowDecl.desc).toBe('string');
+    expect(properties['window']?.description).toBe(windowDecl.desc);
+    expect(properties['collection']?.description).toBe(collectionDecl.desc);
+  });
+
+  it('载荷型位置参数（dummy.prepare 的 records）desc 同样逐字透传', async () => {
+    const stateDir = tempDir('op-desc-state-');
+    const client = createDummyCliClient({ root: FIXTURE_ROOT, gateway: 'bin/dummy', stateDir, env: baseEnv() });
+    const manifest = await client.capabilities();
+    const tools = workerOperationTools(manifest);
+    const prepare = tools.find((tool) => tool.name === 'op_dummy_prepare');
+    expect(prepare).toBeDefined();
+    const properties = prepare!.inputSchema.properties as Record<string, { description?: unknown }>;
+    expect(typeof properties['records']?.description).toBe('string');
+    expect(properties['records']?.description).toBe('要新增的记录：结构化数组，每项 {name, value}；宿主会按此 schema lint 后物化成文件，并把路径交给执行层（模型不手拼 JSON 字符串）。单次最多 500 条（执行层单次写入上限），超过会被拒绝。省略则按 --count 由平台自动生成占位记录');
+  });
+
+  it('工具说明用 label：op_dummy_query 的 description 携带执行层 label（既有行为钉住）', async () => {
+    const stateDir = tempDir('op-desc-state-');
+    const client = createDummyCliClient({ root: FIXTURE_ROOT, gateway: 'bin/dummy', stateDir, env: baseEnv() });
+    const manifest = await client.capabilities();
+    const tools = workerOperationTools(manifest);
+    const query = tools.find((tool) => tool.name === 'op_dummy_query');
+    expect(query!.description).toContain('query records');
+  });
+
+  it('执行层未声明 desc 的参数：schema 不出现 description 键（缺省 = 与切片前逐字节一致）', async () => {
+    const root = tempDir('op-desc-stub-');
+    stubRoots.push(root);
+    mkdirSync(path.join(root, 'bin'), { recursive: true });
+    const stub = path.join(root, 'bin', 'stub');
+    writeFileSync(stub, [
+      '#!/usr/bin/env node',
+      `const operations = [{ name: 'stub.plain', access: 'read', args: { flags: [{ flag: '--collection', required: true, style: 'name' }] } }];`,
+      `if (process.argv[2] === 'operation' && process.argv[3] === 'list') { process.stdout.write(JSON.stringify({ operations })); process.exit(0); }`,
+      'process.exit(9);',
+      '',
+    ].join('\n'));
+    chmodSync(stub, 0o755);
+    const stateDir = tempDir('op-desc-state-');
+    const client = createDummyCliClient({ root, gateway: 'bin/stub', stateDir, env: baseEnv() });
+    const manifest = await client.capabilities();
+    const tools = workerOperationTools(manifest);
+    expect(tools).toHaveLength(1);
+    const properties = tools[0]!.inputSchema.properties as Record<string, Record<string, unknown>>;
+    expect(Object.hasOwn(properties['collection'] ?? {}, 'description')).toBe(false);
+  });
+});
+
+describe('② 交办里写今天的日期（可注入时钟）', () => {
+  const manifest: CapabilityManifest = {
+    contractVersion: 1,
+    operations: [{ name: 'dummy.query', label: 'query records', args: [{ name: '--collection', required: true }] }],
+  };
+
+  it('renderWorkerDelegation 带 today 时输出「今天的日期：<值>」，紧跟任务正文', () => {
+    const text = renderWorkerDelegation({ task: '查 beta 上个月的记录', manifest, today: '2026-12-25' });
+    expect(text).toContain('今天的日期：2026-12-25');
+    // 位置：机械事实在「本次任务」段内、任务正文之后。
+    const taskIndex = text.indexOf('## 本次任务');
+    const dateIndex = text.indexOf('今天的日期：2026-12-25');
+    expect(dateIndex).toBeGreaterThan(taskIndex);
+    expect(text.indexOf('## 可调用的操作')).toBeGreaterThan(dateIndex);
+  });
+
+  it('反向绊线：today 是别的日期时不得出现别的日期值（断言不是恒真）', () => {
+    const text = renderWorkerDelegation({ task: '查 beta', manifest, today: '2026-11-18' });
+    expect(text).toContain('今天的日期：2026-11-18');
+    expect(text).not.toContain('2026-12-25');
+  });
+
+  it('createSession 注入 today 后，Worker 委派正文携带同一日期（贯穿到真实交办）', async () => {
+    const worker = capturingWorkerDriver();
+    const session = await createSession({
+      principalId: 'wecom:user-a',
+      sessionId: 'conv-desc-date',
+      client: new FakeClient(),
+      allowedOperations: ['dummy.query'],
+      mainDriver: delegatingMainDriver(),
+      workerDriver: worker.driver,
+      mainSystemPrompt: 'main',
+      today: () => '2026-12-25',
+    });
+    await session.send('查一下 beta 上个月的记录');
+    const texts = worker.texts();
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts[0]).toContain('今天的日期：2026-12-25');
+  });
+});
+
+describe('③ 删链守卫（每条都能变红：复活对应键/参数/导出即编译失败或断言红）', () => {
+  // 类型面守卫：字段复活 = 本文件编译失败（测试红）。
+  type ProfileKeys = keyof ContextProfileConfig;
+  const noSkillRoots: 'skillRoots' extends ProfileKeys ? true : false = false;
+  const noKnowledgePaths: 'knowledgePaths' extends ProfileKeys ? true : false = false;
+  const noSensitivePaths: 'sensitivePaths' extends ProfileKeys ? true : false = false;
+  const noWorkerTimeoutMs: 'workerTimeoutMs' extends ProfileKeys ? true : false = false;
+  it('ContextProfileConfig 没有 skillRoots / knowledgePaths / sensitivePaths / workerTimeoutMs', () => {
+    expect(noSkillRoots).toBe(false);
+    expect(noKnowledgePaths).toBe(false);
+    expect(noSensitivePaths).toBe(false);
+    expect(noWorkerTimeoutMs).toBe(false);
+  });
+
+  type DelegationInput = Parameters<typeof renderWorkerDelegation>[0];
+  const noSkillsParam: 'skills' extends keyof DelegationInput ? true : false = false;
+  it('renderWorkerDelegation 输入没有 skills（交办不再注入域技能段）', () => {
+    expect(noSkillsParam).toBe(false);
+  });
+
+  it('交办文本不含「域技能」段（内容级复核，与类型守卫互补）', () => {
+    const manifest: CapabilityManifest = {
+      contractVersion: 1,
+      operations: [{ name: 'dummy.query', args: [] }],
+    };
+    const text = renderWorkerDelegation({ task: '查 beta', manifest, today: '2026-12-25' });
+    expect(text).not.toContain('域技能');
+    expect(text).not.toContain('SKILL.md');
+  });
+
+  type RuntimeOptionKeys = keyof RuntimeOptions;
+  type ExecutorOptionKeys = keyof TaskExecutorOptions;
+  const noRuntimeWorkerSkills: 'workerSkills' extends RuntimeOptionKeys ? true : false = false;
+  const noExecutorWorkerSkills: 'workerSkills' extends ExecutorOptionKeys ? true : false = false;
+  it('RuntimeOptions / TaskExecutorOptions 没有 workerSkills 选项', () => {
+    expect(noRuntimeWorkerSkills).toBe(false);
+    expect(noExecutorWorkerSkills).toBe(false);
+  });
+
+  it('worker-skills 模块不再导出 Worker 装载（loadWorkerSkills / WorkerSkill）', () => {
+    expect(Object.keys(workerSkillsModule)).not.toContain('loadWorkerSkills');
+    expect('loadWorkerSkills' in workerSkillsModule).toBe(false);
+  });
+
+  it('loadConfig 对旧 YAML 里的 skillRoots / workerTimeoutMs / knowledgePaths / sensitivePaths 原样忽略（不拒启、不进 profile）', () => {
+    const dir = tempDir('op-desc-cfg-');
+    const file = path.join(dir, 'agent.yaml');
+    writeFileSync(file, [
+      'principals: {}',
+      'contextProfiles:',
+      '  legacy:',
+      '    root: /opt/x',
+      '    gateway: bin/dummy',
+      '    skillRoots: [".agents/skills-serve"]',
+      '    workerTimeoutMs: 600000',
+      '    knowledgePaths: ["docs/"]',
+      '    sensitivePaths: [".env"]',
+      '',
+    ].join('\n'), 'utf8');
+    // 不抛（旧部署配置不拒启）；键不进 profile（零消费 = 零投影）。
+    const config = loadConfig({ yamlPath: file, env: {} });
+    const profile = config.contextProfiles['legacy']!;
+    expect(profile).toBeDefined();
+    expect('skillRoots' in profile).toBe(false);
+    expect('workerTimeoutMs' in profile).toBe(false);
+    expect('knowledgePaths' in profile).toBe(false);
+    expect('sensitivePaths' in profile).toBe(false);
+  });
+});

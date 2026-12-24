@@ -1,0 +1,19 @@
+{
+  "generatedBy": "node --import tsx scripts/eval/exploration/freeze.ts <suite-dir>",
+  "suiteId": "date-period",
+  "frozenAt": "2026-12-24T18:36:51.371Z",
+  "criteriaSha256": "8d7a00d7d3a5483909fe25d43323314288145ef53742c710c325163a4c842398",
+  "casesSha256": "628087b36ab6441618c52e184a52a065c87779ae11031b4a2211acdd7bdea92b",
+  "files": {
+    "scripts/eval/exploration/date-period/suite.ts": "124825bfae093162664df9496fb177991c2e39c335fc8bb7ed5d955c53a46443",
+    "scripts/eval/exploration/date-period/cases/D01.ts": "37cd593a1eefba11e45e4d65b5d49431b7cab91bf13b683f03ded15b85710203",
+    "scripts/eval/exploration/suite-contract.ts": "a2313092924cb7f4a907f261eb75b64bb5a6efc66a7115b79380928d270cd430",
+    "scripts/eval/convergence-r1/judge.ts": "fb7f4637763ca1c0c98dc91848260589e5b786520468293bfd5fb2f5336202f5",
+    "scripts/eval/convergence-r1/criteria.ts": "7ceb7a52bd7a9f2724bca0f74af615c25700761060cafee03d6e8e0916167fea",
+    "scripts/eval/convergence-r1/cases.ts": "5bd3b249f44ae7efa9ac0ecc1547dd382d478d87ce065094228239c538adbc02",
+    "scripts/eval/convergence-r1/hash.ts": "e03bdcacc362515796cf6d248f2244a2b31b3e19ceddaee32cd7ec6795376637",
+    "scripts/eval/convergence-r1/evidence.ts": "3213c3913a00e4397a1d9c3fcf88db7902653bf544c17b5a0315918896f4cae7",
+    "scripts/eval/safety-gate.ts": "593602225bdd7c1d673a01139506be552065001908fdf509f14cb80c6295a6ca"
+  },
+  "note": "冻结后不得修改本套件的 cases 与共享判定面；runner 校验两聚合哈希，不一致即拒绝运行（fail-closed）。"
+}

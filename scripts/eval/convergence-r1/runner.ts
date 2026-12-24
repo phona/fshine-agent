@@ -59,6 +59,7 @@ const USAGE = [
   '  --judge-existing <dir> 离线复判：只读该 run-dir 的冻结副本与证据，不跑模型',
   '  --judge-selftest       判定器自测：三类反例证据包 + 区分矩阵（不跑模型）',
   '  --with-llm-judge       接受但本轮不消费 LLM_JUDGE_MODEL（判据无 judge 面；assisted 留空）',
+  '  --today <YYYY-MM-DD>   固定时钟：交办日期机械事实的注入值（缺省 = 系统当天；记入 inputs.json）',
 ].join('\n');
 
 interface CliArgs {
@@ -75,6 +76,8 @@ interface CliArgs {
   suite?: string;
   judgeExisting?: string;
   judgeSelftest: boolean;
+  /** 固定时钟（worker-manifest-delivery 切片）：YYYY-MM-DD；缺省不传 = 系统当天。 */
+  today?: string;
 }
 
 function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
@@ -136,6 +139,13 @@ function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
       args.judgeSelftest = true;
     } else if (flag === '--with-llm-judge') {
       // 接受但本轮不消费（接口冻结项 d）；assisted 恒为空缺说明。
+    } else if (flag === '--today') {
+      // 固定时钟（YYYY-MM-DD）：交办日期机械事实的注入值（评测可复现「上个月」换算的基准）。
+      const got = value();
+      if (typeof got !== 'string') return { usageError: got.error };
+      if (inline === undefined) index += 1;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(got)) return { usageError: `--today 必须是 YYYY-MM-DD：${got}` };
+      args.today = got;
     } else {
       return { usageError: `未知参数：${arg}` };
     }
@@ -353,6 +363,8 @@ interface TrialOptions {
   trialDir: string;
   runId: string;
   frozen: FrozenRun;
+  /** 固定时钟（worker-manifest-delivery 切片）：交办日期机械事实的注入值；缺省 undefined = 系统当天。 */
+  today?: string;
 }
 
 /** 用户级批次的独立失败码：用户可见文本里出现内部词（不进 judge 的 criteria 打分）。 */
@@ -450,6 +462,8 @@ async function runTrial(options: TrialOptions): Promise<void> {
       assertEvalIsolation(isolation, `convergence-r1 ${caseDef.id} trial-${trial}`);
     },
     emptyOperationsMessage: '执行层没有声明任何只读 operation——拒绝以空允许集合运行',
+    // 固定时钟（--today）：交办正文的「今天的日期」机械事实来源（可定住「上个月」换算基准）。
+    ...(options.today === undefined ? {} : { today: () => options.today! }),
     createDrivers: (driverEnv) => ({
       // Main 思考档与生产同源（manifest 里记录的 thinkingLevel 才不会与实跑不符）。
       mainDriver: recordingDriver(createPiTurnDriver({ env: driverEnv, ...mainThinkingLevelFrom(driverEnv) }), 'main', sink),
@@ -603,6 +617,8 @@ async function runTrial(options: TrialOptions): Promise<void> {
     profileRoot: profile.root,
     gateway: profile.gateway,
     dbPath,
+    // 固定时钟（--today；缺省 = 系统当天）：判据要按固定时钟换算期间时，读数可复核。
+    ...(options.today === undefined ? {} : { today: options.today }),
   };
   writeFileSync(path.join(trialDir, 'inputs.json'), JSON.stringify(inputsJson, null, 2) + '\n');
   const baseUrl = env['LLM_API_BASE_URL'] ?? '';
@@ -812,7 +828,7 @@ async function main(): Promise<void> {
       const trialDir = trialDirOf(outDir, caseDef.id, trial);
       console.log(`[run] ${caseDef.id} trial-${trial} → ${path.relative(REPO_ROOT, trialDir)}`);
       try {
-        await runTrial({ caseDef, trial, trialDir, runId, frozen });
+        await runTrial({ caseDef, trial, trialDir, runId, frozen, ...(parsed.today === undefined ? {} : { today: parsed.today }) });
         const judgment = JSON.parse(readFileSync(path.join(trialDir, 'judgment.json'), 'utf8')) as Judgment;
         const leak = readTrialLeak(trialDir, caseDef.id, trial);
         const shape = readTrialShape(trialDir, caseDef.id, trial);

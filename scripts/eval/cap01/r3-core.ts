@@ -696,7 +696,7 @@ async function makeServerHarness(options: HarnessOptions): Promise<ServerHarness
       userIds.map((userId) => [`${CHANNEL}:${userId}`, { enabled: true }]),
     ),
     contextProfiles: {
-      dummy: { root: path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform'), gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform'), gateway: 'bin/dummy' },
     },
     channel: { port: 0, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

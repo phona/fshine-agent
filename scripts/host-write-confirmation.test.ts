@@ -224,7 +224,6 @@ async function createHostFixture(options: HostFixtureOptions): Promise<HostFixtu
     // （不注入 = 宿主无法 lint/落盘，会按「内容不行」在发起执行前拒绝）。
     taskExecutionBridge: { store: fileStore },
     mainSystemPrompt: '你是测试主 Agent。',
-    workerSkills: [],
     createDrivers: async () => ({ mainDriver: main, workerDriver: worker }),
     ...(createExecutionFace === undefined ? {} : { createExecutionFace }),
   });

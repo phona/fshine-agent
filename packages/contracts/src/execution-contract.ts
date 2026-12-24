@@ -48,6 +48,13 @@ export interface ExecutionArgDeclaration {
   /** 可选类型提示（执行层声明，如 'name' / 'code'）：只作展示与装配参考，不参与业务判断。 */
   type?: string;
   /**
+   * 参数说明（可选，执行层自述的 `desc`）：执行层给调用方的一句话填参说明。宿主**逐字透传**
+ * 进调用方工具 schema 的 description——不解释、不补写、不校验内容（宿主不按描述猜语义，
+ * 是判据红线，所以描述只过手不过脑）；缺省/非字符串/空串 = 字段不出现（工具面与无描述时
+ * 逐字节一致）。
+   */
+  desc?: string;
+  /**
    * 载荷型参数声明（owner 2026-11-19）：该参数要求一个**文件**，文件内容必须符合
    * `schema`（执行层声明的窄结构：对象/shape/类型/additionalProperties/items/maxItems）。
    * 模型只给结构化**值**（对象/数组）；宿主负责 lint → 序列化落盘 → 把路径翻译进该参数，

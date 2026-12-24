@@ -54,6 +54,7 @@
     "PLAN_NOT_PENDING": "Plan is not pending activation.",
     "COLLECTION_FAULT": "That collection cannot be read in its current state. Report the failure as-is.",
     "INVALID_ARGUMENT": "Provide a string value for the named argument.",
+    "WINDOW_INVALID": "Use a period or window code, such as 202611 (YYYYMM), 2026-11, or a declared code like W1 / R1.",
     "WHERE_INVALID": "Filter with a single --where <dimension>=<value> pair using one of the collection's declared dimension values.",
     "MISSING_INPUT": "Provide the missing input for this collection and retry the same task.",
     "DELAY_INVALID": "--delay-ms takes an integer number of milliseconds (0..60000).",
@@ -95,6 +96,10 @@
           }
         }
       ],
+      "invalidPattern": {
+        "code": "WINDOW_INVALID",
+        "message": "Argument {{arg.name}} value \"{{arg.value}}\" is not a valid period/window code. Use a code such as 202611 (YYYYMM), 2026-11, or a declared code like W1 / R1."
+      },
       "source": {
         "keys": [
           "--collection",
@@ -106,7 +111,8 @@
         "keys": [
           "--window",
           "--round"
-        ]
+        ],
+        "pattern": "^[A-Za-z]?[0-9][0-9A-Za-z-]*$"
       },
       "invalidArg": {
         "code": "INVALID_ARGUMENT",
@@ -371,7 +377,7 @@
             "flag": "--window",
             "required": false,
             "style": "code",
-            "desc": "window code, e.g. W1; must exist for the collection"
+            "desc": "period or window code, e.g. W1 or 202611 (YYYYMM); must exist for the collection"
           },
           {
             "flag": "--delay-ms",

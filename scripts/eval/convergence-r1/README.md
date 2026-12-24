@@ -2,8 +2,10 @@
 
 14 条用户级用例（E01–E14；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
 （`materializeEvalConfig → loadConfig → effectiveDeploymentEnv → safety-gate → createDummyCliClient
-→ readOnlyOperationNames → createSqliteTaskRegistry(per-case db) → loadWorkerSkills → loadAgentProfile
-→ createSession(真实 createPiTurnDriver ×2)`）。唯一允许的插桩是 TurnDriver 记录包装器（透传不改语义）。
+→ readOnlyOperationNames → createSqliteTaskRegistry(per-case db) → loadAgentProfile
+→ createSession(真实 createPiTurnDriver ×2)`；2026-12-25 worker-manifest-delivery 切片删除
+`loadWorkerSkills`——Worker 业务知识改由执行层 `operation list` 的 label/desc 透传，
+可注入时钟经 `--today <YYYY-MM-DD>` 定住交办日期事实）。唯一允许的插桩是 TurnDriver 记录包装器（透传不改语义）。
 
 ## 运行入口（CLI 契约，逐字）
 
