@@ -1256,6 +1256,16 @@ export function renderWorkerDelegation(input: {
     '',
     '交办正文里点名的范围条件（窗口、期间、对象限定等），只要上面的操作声明里有对应参数，'
     + '就按交办里的原值一并传入；该参数是否必填不影响这一点。',
+    // 2026-12-25（D01 第五轮）：上一句与上面「今天的日期」行打架——D01 trial-8 的 Worker
+    // 思考原文：「The instruction says pass original value from the request ("上个月")? …
+    // the original value is "上个月". … Conflicting」，于是把「上个月」原样填进 --window，
+    // 被 WINDOW_INVALID 拒后多调一轮才改对（trial-4/8/15 三次判负同因）。只在注入了
+    // 非空 today 时补这一句，把两条规则合成一条：相对说法先按今天换算成具体期间，
+    // 再按操作说明要的写法填；没注入 today 时正文没有日期可依，不接（守卫
+    // worker-prompt.test.ts「①相对期间换算句」）。
+    ...(input.today !== undefined && input.today !== ''
+      ? ['「上个月」这类相对说法，先用上面的日期换算成具体期间，再按操作说明要的写法填。']
+      : []),
   ];
   if (input.answer !== undefined && input.answer.trim() !== '') {
     parts.push('', '## 用户补充（对上一次待办问题的答复）', input.answer);
