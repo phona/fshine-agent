@@ -24,7 +24,7 @@ npm run eval:user -- --judge-existing .runtime/exploration
 ```
 
 - 缺省输出根：`.runtime/exploration/`（`runs/<case>/trial-<n>/`；gitignored）。
-- 不传 `--suite` 时完全走 R1 缺省：用例 E01–E12、`criteria.lock`、`.runtime/eval-r1`（行为与既有契约逐字一致）。
+- 不传 `--suite` 时完全走 R1 缺省：用例 E01–E15、`criteria.lock`、`.runtime/eval-r1`（行为与既有契约逐字一致）。
 - 退出码与 R1 相同：`0` 无 FAIL；`1` 有 FAIL；`2` infra/INCONCLUSIVE。
 
 ## 冻结
