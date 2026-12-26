@@ -231,7 +231,7 @@ function buildFrozenRun(ctx: SuiteContext): FrozenRun {
   };
 }
 
-function verifyLock(frozen: FrozenRun, lockPath: string): string[] {
+export function verifyLock(frozen: FrozenRun, lockPath: string): string[] {
   if (!existsSync(lockPath)) return ['criteria.lock 不存在（smoke/首轮前允许；冻结后必须存在且一致）'];
   try {
     const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {

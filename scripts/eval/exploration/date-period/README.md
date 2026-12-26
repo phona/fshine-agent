@@ -1,9 +1,13 @@
 # date-period：「上个月」由 Worker 换算（用户级真模型套件）
 
 worker-manifest-delivery 切片新增，按 exploration 套件规则**另列**（不触碰 `convergence-r1`
-的冻结用例集与判据锁；判定复用 R1 judge，套件只带数据面）。
+的冻结用例集与判据锁；判定复用 R1 judge——指 runner 复用，本目录 `.ts` 不 import
+`convergence-r1` 的 judge/cases/criteria，套件只带数据面；形状守卫
+`scripts/eval/exploration/date-period/freeze-guard.test.ts`）。
 
-## 运行（CLI 契约，逐字；评测串行）
+## 运行（CLI 契约，逐字）
+
+评测入口没有并发互斥；串行跑目前靠跑批的人保证（未实现）。
 
 ```bash
 npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
@@ -18,12 +22,14 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
   createTaskExecutor 缝 `packages/agent/today-injection-seams.test.ts`）。本套件不在
   convergence-r1 冻结目录内：它在 `scripts/eval/exploration/date-period`，按 exploration
   套件规则冻结（下方 freeze 命令）、自带 `criteria.lock`（runner 校验两聚合哈希，
-  不一致拒绝运行）。
+  不一致拒绝运行；守卫 `freeze-guard.test.ts`：锁缺失/两哈希不一致/不可解析/一致、
+  实锁与套件数据一致）。
   但本套件 D01 的期望期间码写死 `202611`（2026-12-25 的上一月，见下方判据），跨月后不传
   `--today` 时 D01 会判红：那是期望值与系统时钟错位的如实信号（换算基准变了），不是机制
   故障。
 - 冻结：`node --import tsx scripts/eval/exploration/freeze.ts scripts/eval/exploration/date-period`
-  （本套件 `criteria.lock` 已生成；冻结后不得改 cases/判据，runner 校验两聚合哈希，不一致拒绝运行）。
+  （本套件 `criteria.lock` 已生成；冻结后不得改 cases/判据，runner 校验两聚合哈希，不一致
+  拒绝运行——守卫同上 `freeze-guard.test.ts`）。
 
 ## D01 判据（全机械，冻结）
 
