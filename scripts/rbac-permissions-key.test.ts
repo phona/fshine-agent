@@ -25,7 +25,7 @@ describe('RBAC·执行器缓存键 = 权限集合', () => {
 
   it('不同键确实对应不同的允许集合（只有 write 的角色拿不到读面）', async () => {
     const faceOf = (permissions: ('read' | 'write')[]) => resolveExecutionFace({
-      profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
       env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TMPDIR: process.env['TMPDIR'] },
       stateDir: path.join(process.env['TMPDIR'] || '/tmp', 'rbac-key-face'),
       emptyOperationsMessage: '（测试）空允许集合',

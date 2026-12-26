@@ -260,7 +260,7 @@ async function makeHarness(label: string, behavior: MainBehavior, userIds: reado
       userIds.map((userId) => [`${CHANNEL}:${userId}`, { enabled: true }]),
     ),
     contextProfiles: {
-      dummy: { root: DUMMY_PLATFORM_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: DUMMY_PLATFORM_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 0, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

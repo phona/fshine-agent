@@ -192,7 +192,6 @@ async function createHostFixture(options: { dir: string; confirmationConfig?: Re
     taskRegistry,
     taskExecutionBridge: { store: fileStore },
     mainSystemPrompt: '你是测试主 Agent。',
-    workerSkills: [],
     createDrivers: async () => ({ mainDriver: main, workerDriver: worker }),
     createExecutionFace,
     // 后台派发：与 server（`npm start` / eval:write-loop）同一语义——确认句柄走底账记录。

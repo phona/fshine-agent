@@ -232,7 +232,7 @@ async function makeServerHarness(): Promise<ServerHarness> {
   const config: AppConfig = {
     principals: { [`${CHANNEL}:${USER_A}`]: { enabled: true } },
     contextProfiles: {
-      dummy: { root: path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform'), gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform'), gateway: 'bin/dummy' },
     },
     channel: { port: 0, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

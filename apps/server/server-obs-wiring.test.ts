@@ -48,7 +48,6 @@ function testConfig(root: string, fileParams?: { input?: string; output?: string
       dummy: {
         root,
         gateway: 'bin/dummy',
-        skillRoots: ['.agents/skills-serve'],
         ...(fileParams === undefined ? {} : { fileParams }),
       },
     },

@@ -64,7 +64,7 @@ function tempDir(): string {
 function testConfig(taskRunWaitMs: number, overrides: Partial<NonNullable<AppConfig['runtime']>> = {}): AppConfig {
   return {
     principals: { 'wecom:user-a': { enabled: true } },
-    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: [] } },
+    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' } },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
     // 短等待窗口：窗口内落定 = 快活（relayed）；窗口外 = 受理（accepted）。

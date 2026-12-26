@@ -82,21 +82,11 @@ describe('loadConfig', () => {
     expect(loadConfig({ yamlPath: writeFixture(VALID_YAML), env: PUBLIC_URL_ENV }).sessionTtlMs).toBe(86_400_000);
   });
 
-  it('context profile 解析 Worker 预算', () => {
-    const yaml = `${VALID_YAML}
-contextProfiles:
-  example-gateway:
-    root: /opt/fictional-execution-layer
-    skillRoots: [".agents/skills"]
-    workerTimeoutMs: 600000
-`;
-    const config = loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV });
-    expect(config.contextProfiles['example-gateway']).toMatchObject({
-      root: '/opt/fictional-execution-layer',
-      skillRoots: ['.agents/skills'],
-      workerTimeoutMs: 600000,
-    });
-  });
+  // 「context profile 解析 Worker 预算」与「拒绝非正 Worker 预算」两例随 worker-manifest-delivery
+  // 切片退役：它们只验证已删除的 workerTimeoutMs 解析/校验机制（配置键已删、零消费，
+  // turnBudgetMsFor 已随之删除——全仓 grep 零调用点，见本切片改动）。后继守卫：
+  // packages/agent/worker-op-desc.test.ts「loadConfig 对旧 YAML 里的已删键原样忽略」
+  // （旧部署配置不拒启、键不进 profile）。
 
   it('context profile 声明 gateway 且拒绝父级逃逸 gateway', () => {
     const yaml = `${VALID_YAML}
@@ -104,7 +94,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     gateway: bin/example-gateway
-    skillRoots: [".agents/skills"]
 `;
     const config = loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV });
     expect(config.contextProfiles['example-gateway']).toMatchObject({ gateway: 'bin/example-gateway' });
@@ -113,7 +102,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     gateway: ../escape
-    skillRoots: [".agents/skills"]
 `;
     expect(() => loadConfig({ yamlPath: writeFixture(bad), env: PUBLIC_URL_ENV })).toThrowError(/gateway/);
   });
@@ -124,7 +112,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     executorLabel: 执行层子 Agent
-    skillRoots: [".agents/skills"]
 `;
     const config = loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV });
     expect(config.contextProfiles['example-gateway']).toMatchObject({ executorLabel: '执行层子 Agent' });
@@ -135,7 +122,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     executorLabel: "   "
-    skillRoots: [".agents/skills"]
 `;
     expect(() => loadConfig({ yamlPath: writeFixture(empty), env: PUBLIC_URL_ENV })).toThrowError(/executorLabel/);
     // 超过 32 字符（它是模型可见文本，加载期挡住畸形值）
@@ -144,7 +130,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     executorLabel: ${'x'.repeat(33)}
-    skillRoots: [".agents/skills"]
 `;
     expect(() => loadConfig({ yamlPath: writeFixture(tooLong), env: PUBLIC_URL_ENV })).toThrowError(/executorLabel/);
     // 控制字符（换行会污染提示词渲染）
@@ -153,7 +138,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     executorLabel: "label\\nline2"
-    skillRoots: [".agents/skills"]
 `;
     expect(() => loadConfig({ yamlPath: writeFixture(control), env: PUBLIC_URL_ENV })).toThrowError(/executorLabel/);
   });
@@ -164,7 +148,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     toolName: run_example_gateway_task
-    skillRoots: [".agents/skills"]
 `;
     const config = loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV });
     expect(config.contextProfiles['example-gateway']).toMatchObject({ toolName: 'run_example_gateway_task' });
@@ -176,7 +159,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     toolName: "${bad}"
-    skillRoots: [".agents/skills"]
 `;
       expect(() => loadConfig({ yamlPath: writeFixture(badYaml), env: PUBLIC_URL_ENV }), bad).toThrowError(/toolName/);
     }
@@ -186,7 +168,6 @@ contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
     toolName: ${'a'.repeat(49)}
-    skillRoots: [".agents/skills"]
 `;
     expect(() => loadConfig({ yamlPath: writeFixture(tooLong), env: PUBLIC_URL_ENV })).toThrowError(/toolName/);
   });
@@ -196,7 +177,6 @@ contextProfiles:
 contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
-    skillRoots: [".agents/skills"]
     fileParams:
       input: --input
       output: exec-output
@@ -209,7 +189,6 @@ contextProfiles:
 contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
-    skillRoots: [".agents/skills"]
 `;
     const without = loadConfig({ yamlPath: writeFixture(absent), env: PUBLIC_URL_ENV });
     expect(without.contextProfiles['example-gateway']?.fileParams).toBeUndefined();
@@ -229,24 +208,12 @@ contextProfiles:
 contextProfiles:
   example-gateway:
     root: /opt/fictional-execution-layer
-    skillRoots: [".agents/skills"]
     fileParams:
       ${raw}
 `;
       expect(() => loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV }), raw)
         .toThrowError(/fileParams/);
     }
-  });
-
-  it('context profile 拒绝非正 Worker 预算', () => {
-    const yaml = `${VALID_YAML}
-contextProfiles:
-  example-gateway:
-    root: /opt/fictional-execution-layer
-    skillRoots: [".agents/skills"]
-    workerTimeoutMs: 0
-`;
-    expect(() => loadConfig({ yamlPath: writeFixture(yaml), env: PUBLIC_URL_ENV })).toThrowError(/workerTimeoutMs/);
   });
 
   it('roles：解析自定义角色表；principal.role 命中已定义角色', () => {
@@ -313,21 +280,12 @@ roles:
       .toThrowError(/REPLACE_WITH/);
   });
 
-  // ── D-055：配置模板不许指向会"静默失效"的技能面 ──────────────────────────
-  //
-  // 模板 agent.example.yaml 是新部署者的复制源。它曾写着建造期技能面 .agents/skills——
-  // 而 worker 驱动 noSkills:true 只加载显式 skillRoots（.agents/skills-serve），照模板
-  // 配出来的部署"技能注入静默失效"：不报错、只是规则没进去。这里把模板值与运行态合法
-  // 集合对上，防止"生产改了、模板没改"的新旧并存复发。
-  it('D-055 模板 skillRoots 必须是运行态技能面(.agents/skills-serve),不许指建造面', () => {
-    const templatePath = fileURLToPath(new URL('../../config/agent.example.yaml', import.meta.url));
-    const template = parseYaml(readFileSync(templatePath, 'utf8')) as {
-      contextProfiles?: Record<string, { skillRoots?: unknown }>;
-    };
-    const profiles = template.contextProfiles || {};
-    const skillRoots = Object.values(profiles).find(p => p.skillRoots)?.skillRoots;
-    expect(skillRoots, '模板必须显式声明至少一个 profile 的 skillRoots').toEqual(['.agents/skills-serve']);
-  });
+  // D-055（模板 skillRoots 必须指运行态技能面）随 worker-manifest-delivery 切片退役：
+  // 它守的机制（Worker 技能加载 + skillRoots 配置键）已整链删除——加载层不再解析该键
+  // （旧 YAML 原样忽略，不拒启），模板也不再写它。后继守卫：
+  //   · packages/agent/worker-op-desc.test.ts「ContextProfileConfig 没有 skillRoots…」
+  //     （类型面复活即红）与「loadConfig 对旧 YAML 里的已删键原样忽略」（加载行为）；
+  //   · 模板可加载性仍由下方「fresh clone」用例钉住。
 });
 
 describe('部署配置（issue #20 切片 C+D）：yaml 是源，非空 env 覆盖', () => {
@@ -811,7 +769,6 @@ host:
     expect(Object.keys(config.contextProfiles)).toEqual(['<profileId>']);
     expect(config.contextProfiles['<profileId>']?.root).toBe('/path/to/execution-layer');
     expect(config.contextProfiles['<profileId>']?.gateway).toBe('bin/your-gateway');
-    expect(config.contextProfiles['<profileId>']?.skillRoots).toEqual(['.agents/skills-serve']);
     expect(config.llm?.model).toBe('your-model');
     // 模板不填真值：空 secret 不进入 AppConfig，也不伪造 env。
     expect(config.wecom).toBeUndefined();

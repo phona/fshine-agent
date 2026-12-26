@@ -433,7 +433,7 @@ function muConfig(mode: 'inline' | 'background', runtime?: RuntimeConfig): AppCo
   return {
     principals,
     contextProfiles: {
-      dummy: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: MU_FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

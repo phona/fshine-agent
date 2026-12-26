@@ -8,13 +8,19 @@
  * 执行层校验（sameRecords / one-shot / 过期）一个字不改。
  *
  * 本套件是**反向绊线**：把描述改回旧文案（漏 records）必须红。
+ *
+ * 原 ①（夹具 .agents/skills-serve/dummy-routing/SKILL.md 的 commit 行对齐）随
+ * worker-manifest-delivery 切片退役：Worker 技能加载链已整链删除（worker-skills 的
+ * loadWorkerSkills、配置键 skillRoots、交办文本「## 域技能：」注入），该 SKILL.md 不再是
+ * 任何模型可见面（夹具目录一并删除）；records 绑定的模型可见面由 ②（capabilities.json desc
+ * ——即 op_* 工具的 description 来源，逐字透传见 packages/agent/worker-op-desc.test.ts）
+ * 与 ③（payload schema description）守。
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const FIXTURES_ROOT = __dirname;
-const SKILL = path.join(FIXTURES_ROOT, 'dummy-platform', '.agents', 'skills-serve', 'dummy-routing', 'SKILL.md');
 const CAPABILITIES = path.join(FIXTURES_ROOT, 'platforms', 'dummy-platform', 'capabilities.json');
 const GOLDEN = path.join(FIXTURES_ROOT, 'dummy-platform', '__golden__', 'operations-list.json');
 
@@ -26,17 +32,7 @@ function expectBindingMentionsRecords(desc: string): void {
 }
 
 describe('可见契约：确认句柄绑定 records（模型可见面与执行层一致）', () => {
-  it('① SKILL.md 的 commit 行写明 records 纳入绑定、提交必须携带与提案一致的 records', () => {
-    const skill = readFileSync(SKILL, 'utf8');
-    const commitLine = skill.split('\n').find((line) => line.includes('`dummy.commit`'));
-    expect(commitLine).toBeDefined();
-    expect(commitLine).toMatch(/绑定 collection\/window\/count\/records（与提案完全一致）/);
-    expect(commitLine).toMatch(/提交必须携带与提案一致的 records/);
-    // 反向绊线：旧文案（只写 collection/window/count）不得复活。
-    expect(commitLine).not.toMatch(/绑定 collection\/window\/count、15/);
-  });
-
-  it('② capabilities.json 的 dummy.commit --confirmation desc 写明 records 绑定', () => {
+  it('① capabilities.json 的 dummy.commit --confirmation desc 写明 records 绑定', () => {
     const caps = JSON.parse(readFileSync(CAPABILITIES, 'utf8')) as {
       operations: Array<{ name: string; args?: { flags?: Array<{ flag: string; desc?: string }> } }>;
     };
@@ -47,7 +43,7 @@ describe('可见契约：确认句柄绑定 records（模型可见面与执行�
     expectBindingMentionsRecords(confirmation!.desc ?? '');
   });
 
-  it('③ payload schema 的 description 补「提交必须携带与提案一致的 records」', () => {
+  it('② payload schema 的 description 补「提交必须携带与提案一致的 records」', () => {
     for (const source of [readFileSync(CAPABILITIES, 'utf8'), readFileSync(GOLDEN, 'utf8')]) {
       expect(source).toContain('On commit, the submitted records must match the proposal exactly');
     }

@@ -72,11 +72,9 @@ describe('ask-runtime：装配门话术（purpose=ask 逐字等于抽取前 ask 
       '  a:',
       '    root: /tmp/a',
       '    gateway: bin/dummy',
-      '    skillRoots: [".agents/skills-serve"]',
       '  b:',
       '    root: /tmp/b',
       '    gateway: bin/dummy',
-      '    skillRoots: [".agents/skills-serve"]',
     ]);
     const many = await refusalOf({
       purpose: 'ask', argv: [`--config=${twoProfiles}`], env: envWith('test-key'), runtimeDir: tempDir(), sessionId: 's',
@@ -88,7 +86,6 @@ describe('ask-runtime：装配门话术（purpose=ask 逐字等于抽取前 ask 
       'contextProfiles:',
       '  a:',
       '    root: /tmp/a',
-      '    skillRoots: [".agents/skills-serve"]',
     ]);
     const gateway = await refusalOf({
       purpose: 'ask', argv: [`--config=${noGateway}`], env: envWith('test-key'), runtimeDir: tempDir(), sessionId: 's',
@@ -101,7 +98,6 @@ describe('ask-runtime：装配门话术（purpose=ask 逐字等于抽取前 ask 
       '  a:',
       '    root: /tmp/a',
       '    gateway: bin/dummy',
-      '    skillRoots: [".agents/skills-serve"]',
     ]);
     const principal = await refusalOf({
       purpose: 'ask', argv: [`--config=${noPrincipal}`], env: envWith('test-key'), runtimeDir: tempDir(), sessionId: 's',
@@ -129,7 +125,6 @@ describe('ask-runtime：装配门话术（purpose=ask 逐字等于抽取前 ask 
       '  t:',
       `    root: ${fixtureRoot}`,
       '    gateway: bin/gateway',
-      '    skillRoots: [".agents/skills-serve"]',
     ]);
     const refused = await refusalOf({
       purpose: 'ask', argv: [`--config=${config}`], env: envWith('test-key'), runtimeDir: tempDir(), sessionId: 's',

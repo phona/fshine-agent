@@ -71,8 +71,8 @@ export interface RawGatewayOperation {
    */
   model_visible?: unknown;
   args?: {
-    positional?: Array<{ name?: string; required?: boolean; payload?: { schema?: unknown }; hostOnly?: boolean }>;
-    flags?: Array<{ flag?: string; required?: boolean; style?: string; payload?: { schema?: unknown }; hostOnly?: boolean }>;
+    positional?: Array<{ name?: string; required?: boolean; desc?: unknown; payload?: { schema?: unknown }; hostOnly?: boolean }>;
+    flags?: Array<{ flag?: string; required?: boolean; style?: string; desc?: unknown; payload?: { schema?: unknown }; hostOnly?: boolean }>;
   };
 }
 
@@ -333,13 +333,19 @@ function declaredPayloadOf(value: unknown): { schema?: unknown } | undefined {
   return candidate.schema === undefined ? {} : { schema: candidate.schema };
 }
 
-/** 参数声明投影：位置参数在前、flag 在后；空名条目丢弃。载荷型声明（payload）原样带上。 */
+/** 参数说明的形状投影：非空字符串才带上（缺省/形状不对 = 字段不出现；宿主只透传，不加工）。 */
+function declaredDescOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** 参数声明投影：位置参数在前、flag 在后；空名条目丢弃。载荷型声明（payload）与说明（desc）原样带上。 */
 function declaredArgsOf(operation: RawGatewayOperation): ExecutionArgDeclaration[] {
   const positional = (operation.args?.positional ?? [])
     .filter((entry) => typeof entry.name === 'string' && entry.name !== '')
     .map((entry) => ({
       name: entry.name as string,
       required: entry.required === true,
+      ...(declaredDescOf(entry.desc) === undefined ? {} : { desc: declaredDescOf(entry.desc) }),
       ...(declaredPayloadOf(entry.payload) === undefined ? {} : { payload: declaredPayloadOf(entry.payload) }),
       ...(entry.hostOnly === true ? { hostOnly: true } : {}),
     }));
@@ -349,6 +355,7 @@ function declaredArgsOf(operation: RawGatewayOperation): ExecutionArgDeclaration
       name: entry.flag as string,
       required: entry.required === true,
       ...(typeof entry.style === 'string' && entry.style !== '' ? { type: entry.style } : {}),
+      ...(declaredDescOf(entry.desc) === undefined ? {} : { desc: declaredDescOf(entry.desc) }),
       ...(declaredPayloadOf(entry.payload) === undefined ? {} : { payload: declaredPayloadOf(entry.payload) }),
       ...(entry.hostOnly === true ? { hostOnly: true } : {}),
     }));

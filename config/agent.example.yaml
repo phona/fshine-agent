@@ -6,10 +6,12 @@
 #   `node --env-file` 会把模板里的 `KEY=` 设成空串；空串不覆盖 yaml 值。
 #   .env / .env.example 只保留为兼容旧部署的覆盖入口，不再是新部署的秘密源。
 #
-# 本模板只列最小切片消费的字段：principals / contextProfiles（root + gateway + skillRoots）
+# 本模板只列最小切片消费的字段：principals / contextProfiles（root + gateway）
 # / channel.mode / llm / wecom / store。旧 hub 的 channel 其余键、host、execution、
 # sessionTtlMs 等部署面不在此列；加载层仍兼容旧键（原样解析、最小切片不消费），
-# 新部署不要再写它们。
+# 新部署不要再写它们。旧键 skillRoots / workerTimeoutMs / knowledgePaths / sensitivePaths
+# 已随 Worker 技能加载链删除（加载层原样忽略；Worker 业务知识由执行层经 operation list
+# 的 label/desc 自述透传，不再有 Worker 技能加载）。
 # ============================================================
 
 # ---- 角色表（可选；不写 = 内置三档 viewer/operator/admin） ----
@@ -46,8 +48,6 @@ contextProfiles:
     root: /path/to/execution-layer
     # 相对 root 的网关调用形式;宿主 spawn 用它,不硬编码全路径。
     gateway: bin/your-gateway
-    # 运行态技能面:.agents/skills-serve 下的 SKILL.md(与建造面 .agents/skills 互斥)。
-    skillRoots: [".agents/skills-serve"]
     # 执行层称谓(可选,≤32 字符):进 Main 角色文本的 {{executorLabel}} 占位;
     # 缺省 = 宿主中性缺省「执行层子 Agent」。
     # executorLabel: <实例称谓>

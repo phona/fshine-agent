@@ -29,6 +29,7 @@
 | 2026-11-17–18 | recalc_xlsx 集成（§一百） | `recalc_xlsx` 仅 Main 宿主工具；LibreOffice 26.8.3 仅 PATH 可见时上工具面、缺失 fail-closed；投递门报告驱动、只按 sha256 绑定；一条重编码残余登记 | `../history/decision-log-part06-2026-11_undated.md:305` |
 | 2026-11-18 | 文档清理与未决项转 issue | 未决项转 GitHub #67–#74；仓库不再保留待办/待裁定文档；删除/移档流水以 `git log --diff-filter=D -- docs/` 为准 | `../index.md`、`../../AGENTS.md` |
 | 2026-11-24 | 死代码重复实现收敛（issue #72） | 8 组每组择一：4 组合并到单一导出（`errorText`→`run-dir-cleanup.ts`、`isInside`/`stripQuotes`→`skills.ts`、`jsonSafe`+`sha256Hex`→`ask-trace.ts`）；3 组锁死为「有意镜像」并注明理由（`isRecord` agent↔core 跨包 barrel 重量、`isAbortErrorLike`/`isAbortError` 层次倒置、`compareSkillNames` 遥测自检需独立比较器）；`convergence-r1/hash.ts` 的 `sha256Hex` 按 eval 锁不动；`missingSimKinds` 接进 `runSimSuite` 的记账覆盖检查（只报不缺，不抛）。不建 utils 万能桶，helper 就近归属 | `packages/agent/dead-code-merge.test.ts` |
+| 2026-12-25–26 | **清单送全、交办带日期、删 Worker 技能加载链（§一百零一；落地第 1 步）** | 执行层 label 与参数说明逐字透传成 Worker 工具描述（有 `desc` 时覆盖 payload schema 自带的 description）；交办正文带「今天的日期」机械事实、宿主不替 Worker 换算；`loadWorkerSkills`、`skillRoots`、交办「## 域技能：」注入与夹具技能整链删除，Worker 的业务知识只来自操作清单自述。真模型读数（D01 连续两轮 30/30；全量回归 14/15，差一次 E15 措辞假红，按事先定的线没达标）与八条未决登记（E01–E15 基线断裂、符合性检查缺 label/desc 条目、宿主改写 `not_found` 等）见正文。**PR #86 没有经过自动审查**，由人工审计代替。状态：**PR #86 待合并** | `../history/decision-log-part06-2026-11_undated.md:358` |
 
 ## 写作约束（三条，继承自台账纪律）
 
