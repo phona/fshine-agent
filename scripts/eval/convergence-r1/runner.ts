@@ -50,8 +50,8 @@ const DEFAULT_OUT_DIR = path.join(REPO_ROOT, '.runtime', 'eval-r1');
 const CRITERIA_LOCK = path.join(REPO_ROOT, 'scripts', 'eval', 'convergence-r1', 'criteria.lock');
 
 const USAGE = [
-  '用法：npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>] [--suite <dir>]',
-  '  --case <id|all>        选择用例（缺省 R1 为 E01–E12；套件为其自身 id 集；逗号分隔；C01 形态同义；缺省 all）',
+  '用法：npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>] [--suite <dir>] [--today <YYYY-MM-DD>]',
+  '  --case <id|all>        选择用例（缺省 R1 为 E01–E15；套件为其自身 id 集；逗号分隔；C01 形态同义；缺省 all）',
   '  --trial <n>            只跑第 n 次（1 起）',
   '  --trials <n>           每个用例的轮数（缺省 1）',
   '  --out-dir <dir>        输出根目录（缺省 .runtime/eval-r1；套件用自己的缺省）',

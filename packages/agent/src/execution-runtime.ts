@@ -3528,7 +3528,7 @@ export function workerVisibleArgs(operation: {
     .map((declaration) => ({ field: declaration.name.replace(/^--/, ''), declaration }));
 }
 
-/** schema 里单个参数的类型：payload.schema 优先，否则按声明 type 粗分；执行层声明的说明（desc）逐字进 description。 */
+/** schema 里单个参数的类型：payload.schema 优先，否则按声明 type 粗分；执行层声明的说明（desc）逐字进 description（有 desc 时覆盖 payload schema 自带的 description）。 */
 function argJsonSchema(arg: ExecutionArgDeclaration): Record<string, unknown> {
   if (arg.payload?.schema !== undefined) {
     return {

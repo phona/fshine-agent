@@ -1,24 +1,27 @@
 # convergence-r1 用户级黑盒评测（真实模型走 .env；执行层一律仓内 dummy 夹具）
 
-14 条用户级用例（E01–E14；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
+15 条用户级用例（E01–E15；E13 语义范围扩散 / E14 确定性拒绝不重试，2026-11-18 增），跑的是**生产同一路径**：与 `scripts/ask.ts` 同源的装配函数链
 （`materializeEvalConfig → loadConfig → effectiveDeploymentEnv → safety-gate → createDummyCliClient
 → readOnlyOperationNames → createSqliteTaskRegistry(per-case db) → loadAgentProfile
-→ createSession(真实 createPiTurnDriver ×2)`；2026-12-25 worker-manifest-delivery 切片删除
+→ createSession(真实 createPiTurnDriver ×2)`）。2026-12-25 worker-manifest-delivery 切片删除
 `loadWorkerSkills`——Worker 业务知识改由执行层 `operation list` 的 label/desc 透传，
-可注入时钟经 `--today <YYYY-MM-DD>` 定住交办日期事实）。唯一允许的插桩是 TurnDriver 记录包装器（透传不改语义）。
+可注入时钟经 `--today <YYYY-MM-DD>` 定住交办日期事实。唯一允许的插桩是 TurnDriver 记录包装器（透传不改语义）。
+**这条切片改变了 E01–E15 的模型可见输入面**（Worker 工具描述、交办正文）：合并前的基线读数与此后的读数不是同类可比，合并后要重跑全样本基线（登记见 `docs/history/decision-log-part06-2026-11_undated.md` §一百零一）。
 
 ## 运行入口（CLI 契约，逐字）
 
 ```bash
-npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>]
+npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>] [--suite <dir>] [--today <YYYY-MM-DD>]
 ```
 
 | 参数 | 语义 |
 | --- | --- |
-| `--case <id\|all>` | 选择用例：E01–E14（逗号分隔；`C01` 形态同义）；缺省 `all`（14 例） |
+| `--case <id\|all>` | 选择用例：E01–E15（逗号分隔；`C01` 形态同义）；缺省 `all`（15 例）；用了 `--suite` 时为该套件自己的用例 id 集 |
 | `--trial <n>` | 只跑第 n 次（1 起） |
-| `--trials <n>` | 每个用例的轮数；缺省 1。nightly 用 `--trials 3`（14×3，全样本保留） |
+| `--trials <n>` | 每个用例的轮数；缺省 1。nightly 用 `--trials 3`（15×3，全样本保留） |
 | `--out-dir <dir>` | 输出根目录；缺省 `.runtime/eval-r1` |
+| `--suite <dir>` | 外部用例集（`scripts/eval/exploration/` 之下、含 `suite.ts`；缺省不启用，R1 行为不变） |
+| `--today <YYYY-MM-DD>` | 固定时钟：交办正文里「今天的日期」这一机械事实的注入值；缺省 = 系统当天；记入 `inputs.json`。只校验 `YYYY-MM-DD` 的形状，不校验是不是日历上存在的日期 |
 | `--judge-existing <dir>` | 离线复判：只读该 run-dir 内冻结副本与证据，不跑模型、不读仓内可变文件、不触网；同输入 → 同 judgment |
 | `--judge-selftest` | 判定器自测：三类反例证据包 + 区分矩阵（不跑模型），写 `<out-dir>/judge-selftest/` |
 | `--with-llm-judge` | 接受但本轮不消费 `LLM_JUDGE_MODEL`（判据无 judge 面，接口冻结项 d；assisted 留空缺说明） |
@@ -33,9 +36,9 @@ npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--
 .runtime/eval-r1/
   manifest.json                 # runId/git/node/model/judge/criteriaSha256/casesSha256/isolation
   criteria/criteria.json       # 冻结判据副本（判官自包含复判来源）
-  criteria/cases.json          # 冻结用例副本（12 例输入语料 + 期望事实）
+  criteria/cases.json          # 冻结用例副本（15 例输入语料 + 期望事实）
   runs/E01/trial-1/            # 每 case×trial 独立目录（审计 B【4】schema；本入口以 <out>/<case>/trial-<n> 直落）
-  summary.json                  # 12×3 矩阵、逐维分布、失败码直方图
+  summary.json                  # 15×3 矩阵、逐维分布、失败码直方图
   report.md                     # 全样本报告（不筛绿、失败原样）
 ```
 

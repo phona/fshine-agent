@@ -157,7 +157,27 @@ describe('① 参数说明逐字透传（真夹具清单 → 适配器 → op_* 
     ) as { labels?: Record<string, string> };
     const declaredLabel = listing.labels?.['dummy.query'];
     expect(typeof declaredLabel).toBe('string');
+    // 先钉住标签非空白：纯空白标签能过夹具加载器，而下面的 toContain 对它恒真，守卫会静默失效
+    // （空串会被加载器拒绝、本来就会红，不在此列；绊线 2026-12-26 审计时亲手做过）。
+    expect(declaredLabel!.trim().length).toBeGreaterThan(0);
     expect(query!.description).toContain(declaredLabel!);
+  });
+
+  it('desc 与 payload schema 自带 description 的优先级：带 desc 时 desc 覆盖，不带 desc 时保留 schema 原文', () => {
+    const schemaOriginal = { type: 'array', description: 'SCHEMA-ORIGINAL-DESCRIPTION', items: { type: 'string' } };
+    const tool = workerOperationTool({
+      name: 'stub.write',
+      label: '写入',
+      args: [
+        { name: '--with-desc', required: false, desc: 'DECLARED-DESC', payload: { schema: schemaOriginal } },
+        { name: '--without-desc', required: false, payload: { schema: schemaOriginal } },
+      ],
+    });
+    const properties = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
+    // 带 desc：description 是执行层自述的说明，schema 原文的那句被覆盖；schema 其余键原样保留。
+    expect(properties['with-desc']).toEqual({ ...schemaOriginal, description: 'DECLARED-DESC' });
+    // 不带 desc：schema 原文的 description 留在工具面上（与切片前逐字节一致）。
+    expect(properties['without-desc']).toEqual(schemaOriginal);
   });
 
   it('执行层未声明 desc 的参数：schema 不出现 description 键（缺省 = 与切片前逐字节一致）', async () => {

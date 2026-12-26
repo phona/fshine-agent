@@ -55,5 +55,6 @@ npm run eval:user -- --suite scripts/eval/exploration/date-period --case D01 \
   判负；样本见 `.runtime/exploration/runs/D01/trial-1`）。
 - `D01` trial-2：**PASS**（单行 `beta × 202611`，办成，零追问）。
 
-失败样本不筛绿；「Worker 自己换算」与「执行层校验兜底后自纠」的产品路径由
-`scripts/eval/wecom-sim/cases-o-date.test.ts` W-46 单独覆盖（确定性脚本模型）。
+失败样本不筛绿；「Worker 自己换算」与「执行层校验兜底后自纠」两条产品路径由
+`scripts/eval/wecom-sim/cases-o-date.test.ts` 单独覆盖（确定性脚本模型）：W-45 是正路换算，
+W-46 是被拒后按正确写法自纠，W-47 是调工具面上没有的入口（零执行、任务仍有交代）。
