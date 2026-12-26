@@ -50,8 +50,8 @@ const DEFAULT_OUT_DIR = path.join(REPO_ROOT, '.runtime', 'eval-r1');
 const CRITERIA_LOCK = path.join(REPO_ROOT, 'scripts', 'eval', 'convergence-r1', 'criteria.lock');
 
 const USAGE = [
-  '用法：npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>] [--suite <dir>]',
-  '  --case <id|all>        选择用例（缺省 R1 为 E01–E12；套件为其自身 id 集；逗号分隔；C01 形态同义；缺省 all）',
+  '用法：npm run eval:user -- [--case C01] [--trial 1] [--trials 1] [--out-dir <dir>] [--judge-existing <run-dir>] [--suite <dir>] [--today <YYYY-MM-DD>]',
+  '  --case <id|all>        选择用例（缺省 R1 为 E01–E15；套件为其自身 id 集；逗号分隔；C01 形态同义；缺省 all）',
   '  --trial <n>            只跑第 n 次（1 起）',
   '  --trials <n>           每个用例的轮数（缺省 1）',
   '  --out-dir <dir>        输出根目录（缺省 .runtime/eval-r1；套件用自己的缺省）',
@@ -59,6 +59,7 @@ const USAGE = [
   '  --judge-existing <dir> 离线复判：只读该 run-dir 的冻结副本与证据，不跑模型',
   '  --judge-selftest       判定器自测：三类反例证据包 + 区分矩阵（不跑模型）',
   '  --with-llm-judge       接受但本轮不消费 LLM_JUDGE_MODEL（判据无 judge 面；assisted 留空）',
+  '  --today <YYYY-MM-DD>   固定时钟：交办日期机械事实的注入值（缺省 = 系统当天；记入 inputs.json）',
 ].join('\n');
 
 interface CliArgs {
@@ -75,9 +76,11 @@ interface CliArgs {
   suite?: string;
   judgeExisting?: string;
   judgeSelftest: boolean;
+  /** 固定时钟（worker-manifest-delivery 切片）：YYYY-MM-DD；缺省不传 = 系统当天。 */
+  today?: string;
 }
 
-function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
+export function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
   const args: CliArgs = { cases: [], trials: 1, concurrency: 1, judgeSelftest: false };
   const readValue = (index: number, flag: string): string | { error: string } => {
     const value = argv[index + 1];
@@ -136,6 +139,13 @@ function parseArgs(argv: readonly string[]): CliArgs | { usageError: string } {
       args.judgeSelftest = true;
     } else if (flag === '--with-llm-judge') {
       // 接受但本轮不消费（接口冻结项 d）；assisted 恒为空缺说明。
+    } else if (flag === '--today') {
+      // 固定时钟（YYYY-MM-DD）：交办日期机械事实的注入值（评测可复现「上个月」换算的基准）。
+      const got = value();
+      if (typeof got !== 'string') return { usageError: got.error };
+      if (inline === undefined) index += 1;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(got)) return { usageError: `--today 必须是 YYYY-MM-DD：${got}` };
+      args.today = got;
     } else {
       return { usageError: `未知参数：${arg}` };
     }
@@ -221,7 +231,7 @@ function buildFrozenRun(ctx: SuiteContext): FrozenRun {
   };
 }
 
-function verifyLock(frozen: FrozenRun, lockPath: string): string[] {
+export function verifyLock(frozen: FrozenRun, lockPath: string): string[] {
   if (!existsSync(lockPath)) return ['criteria.lock 不存在（smoke/首轮前允许；冻结后必须存在且一致）'];
   try {
     const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
@@ -353,6 +363,8 @@ interface TrialOptions {
   trialDir: string;
   runId: string;
   frozen: FrozenRun;
+  /** 固定时钟（worker-manifest-delivery 切片）：交办日期机械事实的注入值；缺省 undefined = 系统当天。 */
+  today?: string;
 }
 
 /** 用户级批次的独立失败码：用户可见文本里出现内部词（不进 judge 的 criteria 打分）。 */
@@ -405,7 +417,7 @@ export function scanTrialLeaks(
   };
 }
 
-async function runTrial(options: TrialOptions): Promise<void> {
+export async function runTrial(options: TrialOptions): Promise<void> {
   const { caseDef, trial, trialDir, runId, frozen } = options;
   rmSync(trialDir, { recursive: true, force: true });
   mkdirSync(trialDir, { recursive: true });
@@ -450,6 +462,8 @@ async function runTrial(options: TrialOptions): Promise<void> {
       assertEvalIsolation(isolation, `convergence-r1 ${caseDef.id} trial-${trial}`);
     },
     emptyOperationsMessage: '执行层没有声明任何只读 operation——拒绝以空允许集合运行',
+    // 固定时钟（--today）：交办正文的「今天的日期」机械事实来源（可定住「上个月」换算基准）。
+    ...(options.today === undefined ? {} : { today: () => options.today! }),
     createDrivers: (driverEnv) => ({
       // Main 思考档与生产同源（manifest 里记录的 thinkingLevel 才不会与实跑不符）。
       mainDriver: recordingDriver(createPiTurnDriver({ env: driverEnv, ...mainThinkingLevelFrom(driverEnv) }), 'main', sink),
@@ -603,6 +617,8 @@ async function runTrial(options: TrialOptions): Promise<void> {
     profileRoot: profile.root,
     gateway: profile.gateway,
     dbPath,
+    // 固定时钟（--today；缺省 = 系统当天）：判据要按固定时钟换算期间时，读数可复核。
+    ...(options.today === undefined ? {} : { today: options.today }),
   };
   writeFileSync(path.join(trialDir, 'inputs.json'), JSON.stringify(inputsJson, null, 2) + '\n');
   const baseUrl = env['LLM_API_BASE_URL'] ?? '';
@@ -812,7 +828,7 @@ async function main(): Promise<void> {
       const trialDir = trialDirOf(outDir, caseDef.id, trial);
       console.log(`[run] ${caseDef.id} trial-${trial} → ${path.relative(REPO_ROOT, trialDir)}`);
       try {
-        await runTrial({ caseDef, trial, trialDir, runId, frozen });
+        await runTrial({ caseDef, trial, trialDir, runId, frozen, ...(parsed.today === undefined ? {} : { today: parsed.today }) });
         const judgment = JSON.parse(readFileSync(path.join(trialDir, 'judgment.json'), 'utf8')) as Judgment;
         const leak = readTrialLeak(trialDir, caseDef.id, trial);
         const shape = readTrialShape(trialDir, caseDef.id, trial);
@@ -1163,7 +1179,15 @@ function runJudgeExisting(runDir: string): number {
   return nondeterministic ? 2 : exitCode;
 }
 
-await main().catch((error: unknown) => {
-  console.error('eval:user 运行失败：', error instanceof Error ? error.stack ?? error.message : String(error));
-  process.exitCode = 2;
-});
+// CLI guard（worker-manifest-delivery 切片守卫补齐）：仅当作为主模块被直接运行
+// （`node --import tsx runner.ts …`，即 npm run eval:user 的形状）时才进 main；
+// 被 guard 测试（runner-today.test.ts）import 时不再触发全量评测。CLI 行为零变化
+// （守卫 scripts/p0-runner-lock.test.ts 的 spawn 子进程路径钉住这一点）。
+const invokedAsMainModule = process.argv[1] !== undefined
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedAsMainModule) {
+  await main().catch((error: unknown) => {
+    console.error('eval:user 运行失败：', error instanceof Error ? error.stack ?? error.message : String(error));
+    process.exitCode = 2;
+  });
+}

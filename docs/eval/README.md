@@ -14,7 +14,7 @@
 
 - F 组钉写确认（提案零写入 → 确认后 commit 可读回 → 二次确认只执行一次，`scripts/eval/wecom-sim/cases-f-write.test.ts:5-8`）；G 组钉后台受理与查询不重执行（`scripts/eval/wecom-sim/cases-g-task.test.ts:7-10`）。
 - 补充入口 `eval:bizprobe` / `eval:bizbatch2` / `eval:bizbatch3`（`package.json:20-22`）；infra 门缺 key / 锁不符 → `exit 2`、不烧样本（`scripts/eval/business-e2e/run.ts:188-194`）。
-- ⚠️ 旧文案仍写「12 例」（`.github/workflows/eval-real.yml:66`、nightly `:5`、convergence-r1 README `:34`）或「14 例」，现行用例集以 `scripts/eval/convergence-r1/cases.ts:129` 的 `ALL_CASES` 为准，共 **15 例**。
+- ⚠️ 旧文案仍写「12 例」的只剩两条工作流文件里的注释与步骤名（`.github/workflows/eval-real.yml` 的「Run user-level eval (12 cases …)」、`.github/workflows/eval-nightly.yml` 的头注与三处步骤文字）；行为不受影响，两条工作流实跑都是全量 15 例。现行用例集以 `scripts/eval/convergence-r1/cases.ts:129` 的 `ALL_CASES` 为准，共 **15 例**。
 ## 二、判据与 criteria.lock 冻结纪律
 
 - 冻结：`node --import tsx scripts/eval/convergence-r1/freeze.ts` 重算 `criteriaSha256`/`casesSha256` 与逐文件哈希写入 `criteria.lock`（`scripts/eval/convergence-r1/freeze.ts:22-48`）。

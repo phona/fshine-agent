@@ -122,11 +122,9 @@ function multiProfileConfig(dir: string): string {
     '  a:',
     '    root: /tmp/p0-a',
     '    gateway: bin/dummy',
-    '    skillRoots: [".agents/skills-serve"]',
     '  b:',
     '    root: /tmp/p0-b',
     '    gateway: bin/dummy',
-    '    skillRoots: [".agents/skills-serve"]',
   ]);
 }
 
@@ -137,7 +135,6 @@ function noGatewayConfig(dir: string): string {
     'contextProfiles:',
     '  a:',
     '    root: /tmp/p0-a',
-    '    skillRoots: [".agents/skills-serve"]',
   ]);
 }
 
@@ -149,7 +146,6 @@ function noPrincipalConfig(dir: string): string {
     '  a:',
     '    root: /tmp/p0-a',
     '    gateway: bin/dummy',
-    '    skillRoots: [".agents/skills-serve"]',
   ]);
 }
 
@@ -175,7 +171,6 @@ function emptyOpsFixtureConfig(dir: string, options: { principal: boolean }): st
     '  t:',
     `    root: ${fixtureRoot}`,
     '    gateway: bin/gateway',
-    '    skillRoots: [".agents/skills-serve"]',
   ]);
 }
 

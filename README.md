@@ -127,7 +127,7 @@ npm run tasks -- <taskId> --redo         # 以该任务存储的交办原文逐�
 
 | 位置 | 内容 |
 |---|---|
-| `config/agent.yaml`（复制 `config/agent.example.yaml`；gitignored） | 企微 principal；`llm.*`（接口地址 / key / model）与 `wecom.*`（BotID / Secret）；按接入的执行层声明填写 `contextProfiles.<profileId>.root`、`gateway` 与 `skillRoots`；可选 `store.dbPath`（任务底账，缺省 `.runtime/state.db`） |
+| `config/agent.yaml`（复制 `config/agent.example.yaml`；gitignored） | 企微 principal；`llm.*`（接口地址 / key / model）与 `wecom.*`（BotID / Secret）；按接入的执行层声明填写 `contextProfiles.<profileId>.root` 与 `gateway`；可选 `store.dbPath`（任务底账，缺省 `.runtime/state.db`）。旧部署里可能还留着 `skillRoots`、`workerTimeoutMs`、`knowledgePaths`、`sensitivePaths` 四个键：2026-12-25 起已不读取，留着不拒启，建议删掉 |
 | `.env`（可选，兼容旧部署） | 同名环境变量非空值覆盖 `config/agent.yaml`；`AGENT_CONFIG_PATH` 仍只从 env 读 |
 
 `contextProfiles.<profileId>.root` 是受信的执行层工作目录，不由用户输入或模型生成。

@@ -121,7 +121,7 @@ describe('P1 只读集合显式派生（不是 allowedOperations 的影子）', 
 
     const assembled = await assembleSessionCore({
       env: {},
-      profile: { root: dir, skillRoots: [], gateway: 'bin/dummy' },
+      profile: { root: dir, gateway: 'bin/dummy' },
       principalId: 'wecom:p1',
       sessionId: 'sess_p1_readonly',
       dbPath: path.join(dir, 'unused.db'),
@@ -131,7 +131,6 @@ describe('P1 只读集合显式派生（不是 allowedOperations 的影子）', 
       allowedPermissions: ['read', 'write'],
       runtime: { allowWriteOperations: true },
       mainSystemPrompt: '主 Agent',
-      workerSkills: [],
       taskRegistry: registry,
       createDrivers: () => ({ mainDriver: main, workerDriver: worker }),
       createExecutionFace: async () => ({
@@ -158,7 +157,7 @@ describe('P1 只读集合显式派生（不是 allowedOperations 的影子）', 
     const dir = mkdtempSync(path.join(os.tmpdir(), 'ask-runtime-face-'));
     tempDirs.push(dir);
     const face = await resolveExecutionFace({
-      profile: { root: FIXTURE_ROOT, skillRoots: [], gateway: 'bin/dummy' },
+      profile: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
       env: { PATH: process.env['PATH'], HOME: process.env['HOME'], TMPDIR: process.env['TMPDIR'] },
       stateDir: dir,
       emptyOperationsMessage: '空允许集合',

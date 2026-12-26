@@ -78,7 +78,7 @@ function baseEnv(): NodeJS.ProcessEnv {
 }
 
 function profile() {
-  return { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] };
+  return { root: FIXTURE_ROOT, gateway: 'bin/dummy' };
 }
 
 /** 角色表/principal 的最小 AppConfig（roles 缺省 = 内置三档）。 */
@@ -192,7 +192,6 @@ async function createRbacFixture(input: {
     emptyOperationsMessage: '执行层没有声明任何只读 operation——测试拒绝。',
     taskRegistry: createTaskRegistry(),
     mainSystemPrompt: '你是测试主 Agent。',
-    workerSkills: [],
     createDrivers: async () => ({ mainDriver: main, workerDriver: worker }),
     createExecutionFace: async () => ({
       client,

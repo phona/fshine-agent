@@ -49,7 +49,6 @@ afterEach(() => {
 const PROFILE: ContextProfileConfig = {
   root: FIXTURE_ROOT,
   gateway: 'bin/dummy',
-  skillRoots: ['.agents/skills-serve'],
 };
 
 const SCOPE_A: TaskScope = { principalId: 'wecom:user-a', sessionId: 'conv-a' };
@@ -188,7 +187,6 @@ async function assembleBackground(options: AssembleOptions): Promise<Awaited<Ret
     setAuditPath: true,
     emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
     mainSystemPrompt: '（测试）Main 系统提示',
-    workerSkills: [],
     createDrivers: () => ({
       mainDriver: fakeMainDriver(options.mainPlans, options.records ?? []),
       workerDriver: unreachableDriver(),
@@ -503,7 +501,6 @@ describe('R4 联合：P5 前台许可（inline 模式）', () => {
       setAuditPath: true,
       emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
       mainSystemPrompt: '（测试）Main 系统提示',
-      workerSkills: [],
       createDrivers: () => ({
         mainDriver: fakeMainDriver(plans, records),
         workerDriver: unreachableDriver(),
@@ -542,7 +539,6 @@ describe('R4 联合：P5 前台许可（inline 模式）', () => {
       setAuditPath: true,
       emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
       mainSystemPrompt: '（测试）Main 系统提示',
-      workerSkills: [],
       createDrivers: () => ({
         mainDriver: fakeMainDriver(plans, records),
         workerDriver: unreachableDriver(),
@@ -700,7 +696,6 @@ describe('R4 联合：旧派发配置键已删除（runtime.dispatchMode）', ()
       '  t:',
       `    root: ${FIXTURE_ROOT}`,
       '    gateway: bin/dummy',
-      '    skillRoots: [".agents/skills-serve"]',
       'runtime:',
       ...runtimeLines,
     ].join('\n') + '\n');

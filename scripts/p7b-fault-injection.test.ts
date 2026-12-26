@@ -57,7 +57,6 @@ afterEach(() => {
 const PROFILE = {
   root: FIXTURE_ROOT,
   gateway: 'bin/dummy',
-  skillRoots: ['.agents/skills-serve'],
 };
 const SCOPE_A: TaskScope = { principalId: 'wecom:user-a', sessionId: 'conv-a' };
 /** server 渠道面 scope：principal/session 由渠道事实加前缀（channel:xxx）。 */
@@ -198,7 +197,6 @@ async function assembleBackground(options: AssembleOptions): Promise<Awaited<Ret
     setAuditPath: true,
     emptyOperationsMessage: '（测试）执行层没有声明任何只读 operation',
     mainSystemPrompt: '（测试）Main 系统提示',
-    workerSkills: [],
     createDrivers: () => ({
       mainDriver: fakeMainDriver(options.mainPlans, options.records ?? [], {
         ...(options.numberReceipts === undefined ? {} : { numberReceipts: options.numberReceipts }),
@@ -504,7 +502,7 @@ function serverConfig(mode: 'inline' | 'background'): AppConfig {
       'wecom:user-a': { enabled: true },
     },
     contextProfiles: {
-      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

@@ -177,13 +177,12 @@ describe('卸载漏网扩面：续跑注记 / run_js 描述 / 真实清单 / 技
     expect(projected).toContain('"schema"');
   });
 
-  it('⑪ 技能正文：dummy-routing/SKILL.md 无内部词', () => {
-    const skill = readFileSync(
-      path.resolve(__dirname, '../../scripts/eval/fixtures/dummy-platform/.agents/skills-serve/dummy-routing/SKILL.md'),
-      'utf8',
-    );
-    expect(skill).not.toMatch(INTERNAL);
-  });
+  // ⑪（技能正文 dummy-routing/SKILL.md 无内部词）随 worker-manifest-delivery 切片退役：
+  // 它守的 Worker 技能正文加载链已整链删除（loadWorkerSkills / 配置键 skillRoots / 交办文本
+  // 「## 域技能：」注入），该 SKILL.md 不再进任何模型可见面（夹具目录已删）。「模型可见文本
+  // 无内部词」的不变量仍有后继守卫：①a/①b（委派清单与整段交办文本）、⑥（WORKER_SYSTEM_PROMPT）、
+  // ⑨（run_js 工具描述）、⑩（真实清单投影），以及 op_* 工具面
+  // （packages/agent/worker-op-desc.test.ts：工具说明用执行层 label）。
 });
 
 const tempDirs: string[] = [];

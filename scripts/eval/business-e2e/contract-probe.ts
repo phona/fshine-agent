@@ -35,7 +35,7 @@ function factsOf(task: TaskRecord): { started: boolean; reported: boolean; waiti
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FIXTURE_ROOT = path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform');
 const OUT = path.join(REPO_ROOT, '.runtime', 'bizprobe', 'contract');
-const PROFILE: ContextProfileConfig = { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] };
+const PROFILE: ContextProfileConfig = { root: FIXTURE_ROOT, gateway: 'bin/dummy' };
 const SCOPE: TaskScope = { principalId: 'wecom:fixture-user', sessionId: 'contract-probe' };
 const OTHER_SCOPE: TaskScope = { principalId: 'wecom:someone-else', sessionId: 'other-session' };
 

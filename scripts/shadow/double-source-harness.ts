@@ -215,7 +215,7 @@ export async function runChainOnSource(options: ChainRunOptions): Promise<Shadow
     },
   };
 
-  const profile: ContextProfileConfig = { root: fixtureRoot, gateway: 'bin/dummy', skillRoots: [] };
+  const profile: ContextProfileConfig = { root: fixtureRoot, gateway: 'bin/dummy' };
   const principalId = 'shadow:user';
   const sessionId = `shadow-${options.source}`;
   const scope = { principalId, sessionId };
@@ -230,7 +230,6 @@ export async function runChainOnSource(options: ChainRunOptions): Promise<Shadow
     setAuditPath: true,
     emptyOperationsMessage: 'shadow harness：执行面没有声明任何只读 operation（空允许集合 fail-closed）。',
     mainSystemPrompt: '（shadow harness）Main 系统提示',
-    workerSkills: [],
     createDrivers: () => ({ mainDriver, workerDriver }),
     createExecutionFace: async () => ({ client: face.client, allowedOperations: face.allowedOperations, readOnlyOperations: face.readOnlyOperations }),
     // B 切片：双源对照钉在异步受理语义（两源等价断言的机械形状）；短等待窗口的

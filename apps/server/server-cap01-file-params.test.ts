@@ -64,7 +64,6 @@ function testConfig(root: string): AppConfig {
       dummy: {
         root,
         gateway: 'bin/dummy',
-        skillRoots: ['.agents/skills-serve'],
         // 部署对执行层的声明：`dummy.scratch` 吃一个文件、写一个文件。
         fileParams: { input: '--input', output: '--output' },
       },

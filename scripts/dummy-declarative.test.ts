@@ -469,7 +469,8 @@ describe('⑥ S2 集合维度：--where 真过滤 / --window 别名 / 无维度�
     const unknownWindow = runDummy(['query', 'dummy.query', '--collection', 'beta', '--window', 'W2'], { bin });
     expect(unknownWindow.envelope).toMatchObject({
       status: 'not_found',
-      data: { availableWindows: ['W1'] },
+      // beta 自 worker-manifest-delivery 切片起登记期间窗口 202611（YYYYMM）；可用窗口清单随之。
+      data: { availableWindows: ['W1', '202611'] },
       error: { code: 'WINDOW_NO_DATA' },
     });
   });

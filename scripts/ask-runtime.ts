@@ -54,7 +54,6 @@ import {
   OUTCOME_BEHAVIOR_NOTE,
   type Session,
   type TurnFileRef,
-  type WorkerSkill,
   type RunJsMemoryExitEvent,
   type RunJsLayoutUnsafeReport,
   type RecalcXlsxExecutor,
@@ -91,7 +90,7 @@ import {
   type WaitingUserNoticePort,
 } from '../packages/agent/src/task-runner';
 import { failureMessageFor } from '../packages/agent/src/user-facing-failure';
-import { defaultMainSkillsDir, loadMainSkillDelivery, loadWorkerSkills } from '../packages/agent/src/worker-skills';
+import { defaultMainSkillsDir, loadMainSkillDelivery } from '../packages/agent/src/worker-skills';
 import type { SkillRegistry } from '../packages/agent/src/skills';
 import { explicitConfigFrom, materializeEvalConfig } from './resolve-config-path';
 import { EvalIsolationRefused, assessEvalIsolation, assertEvalIsolation } from './eval/safety-gate';
@@ -324,8 +323,8 @@ export interface SessionAssemblyInput {
    * （仓库根标记法定位）。用于实验/测试指向夹具目录；生产入口一律不传。
    */
   mainSkillsDir?: string;
-  /** 预装载 Worker 技能（server 启动时装载一次）；缺省现装。 */
-  workerSkills?: readonly WorkerSkill[];
+  /** 「今天」的注入缝（交办正文的日期机械事实来源；缺省 = 系统当天）。 */
+  today?: () => string;
   /** P5：runtime 段（资源强制单一配置入口）；缺省 = 现行为缺省（前台并发 4/排队 16/无任务级预算）。 */
   runtime?: RuntimeConfig;
   /** P5：进程级共享策略（server 跨会话复用）；缺省由本核心按 runtime 建。 */
@@ -626,7 +625,8 @@ export interface BackgroundDispatchInput {
   dbPath?: string;
   registry: TaskRegistry;
   policy: ResourcePolicy;
-  workerSkills?: readonly WorkerSkill[];
+  /** 「今天」的注入缝（后台交办正文的日期机械事实来源；缺省 = 系统当天）。 */
+  today?: () => string;
   runtime?: RuntimeConfig;
   /** `runtime.allowWriteOperations` 的显式投影（缺省取 runtime 值；false = 只读）。 */
   allowWriteOperations?: boolean;
@@ -774,7 +774,7 @@ export async function createBackgroundDispatch(input: BackgroundDispatchInput): 
       // （角色求交只收窄 allowedOperations，不改 readOnly 身份）。
       readOnlyOperations: face.readOnlyOperations,
       workerDriver,
-      ...(input.workerSkills === undefined ? {} : { workerSkills: input.workerSkills }),
+      ...(input.today === undefined ? {} : { today: input.today }),
       registry: input.registry,
       workerTurnMs: resolved.workerTurnMs,
       // 大响应文件化阈值：策略解析值（单一配置源），后台 Worker 与 inline 同源。
@@ -1120,7 +1120,6 @@ export async function assembleSessionCore(input: SessionAssemblyInput): Promise<
   const taskRegistry: TaskRegistry = input.taskRegistry ?? ownedRegistry!;
   let notifications: NotificationOutbox | undefined;
   try {
-    const workerSkills = input.workerSkills ?? await loadWorkerSkills(input.profile.root, input.profile.skillRoots);
     let mainSystemPrompt = input.mainSystemPrompt;
     let mainSkillRegistry = input.mainSkillRegistry;
     if (mainSystemPrompt === undefined) {
@@ -1186,7 +1185,7 @@ export async function assembleSessionCore(input: SessionAssemblyInput): Promise<
         stateDir: input.stateDir,
         registry: taskRegistry,
         policy,
-        workerSkills,
+        ...(input.today === undefined ? {} : { today: input.today }),
         ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
         allowWriteOperations,
         allowedPermissions,
@@ -1231,8 +1230,8 @@ export async function assembleSessionCore(input: SessionAssemblyInput): Promise<
       mainDriver: drivers.mainDriver,
       workerDriver: drivers.workerDriver,
       mainSystemPrompt,
-      workerSkills,
       capabilityCatalog,
+      ...(input.today === undefined ? {} : { today: input.today }),
       taskRegistry,
       policy,
       taskDispatch,

@@ -458,20 +458,9 @@ function parseContextProfiles(raw: unknown): Record<string, ContextProfileConfig
     const root = asString(item['root']).trim();
     if (!root) throw new Error(`配置项 contextProfiles.${name}.root 不能为空`);
     if (!path.isAbsolute(root)) throw new Error(`配置项 contextProfiles.${name}.root 必须是绝对路径`);
-    const skillRootsRaw = item['skillRoots'];
-    if (!Array.isArray(skillRootsRaw) || skillRootsRaw.length === 0) {
-      throw new Error(`配置项 contextProfiles.${name}.skillRoots 必须是非空数组`);
-    }
-    const skillRoots = skillRootsRaw.map(String).map((entry) => entry.trim()).filter(Boolean);
-    if (skillRoots.length !== skillRootsRaw.length) throw new Error(`配置项 contextProfiles.${name}.skillRoots 不能包含空值`);
     // Main 技能面不是部署配置：固定从 <repo>/.agents/skills 发现（无配置键、无模式开关）。
-    // 旧 YAML 里的实验键（Main 技能根/投递臂）由加载层原样忽略：不解析、不校验、不进 profile。
-    const workerTimeoutMs = item['workerTimeoutMs'] === undefined ? undefined : Number(item['workerTimeoutMs']);
-    if (workerTimeoutMs !== undefined && (!Number.isFinite(workerTimeoutMs) || workerTimeoutMs <= 0)) {
-      throw new Error(`配置项 contextProfiles.${name}.workerTimeoutMs 必须大于 0`);
-    }
-    const knowledgePaths = parseStringArray(item['knowledgePaths']);
-    const sensitivePaths = parseStringArray(item['sensitivePaths']);
+    // 旧 YAML 里的已删键（skillRoots / workerTimeoutMs / knowledgePaths / sensitivePaths /
+    // Main 技能实验键）由加载层原样忽略：不解析、不校验、不进 profile。
     // 执行层声明的单文件参数名（CAP-01）：缺键 = 未声明 = 不启用单文件翻译。
     const fileParams = parseFileParams(item['fileParams'], `contextProfiles.${name}.fileParams`);
     const gatewayRaw = item['gateway'];
@@ -506,10 +495,6 @@ function parseContextProfiles(raw: unknown): Record<string, ContextProfileConfig
     }
     profiles[name] = {
       root,
-      skillRoots,
-      ...(workerTimeoutMs === undefined ? {} : { workerTimeoutMs }),
-      ...(knowledgePaths ? { knowledgePaths } : {}),
-      ...(sensitivePaths ? { sensitivePaths } : {}),
       ...(gateway === undefined ? {} : { gateway }),
       ...(executorLabel === undefined ? {} : { executorLabel }),
       ...(toolName === undefined ? {} : { toolName }),
@@ -645,12 +630,4 @@ export function effectiveDeploymentEnv(
     if ((effective[name] ?? '').trim() === '') effective[name] = value;
   }
   return effective;
-}
-
-function parseStringArray(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
-    throw new Error('路径规则必须是字符串数组');
-  }
-  return value as string[];
 }

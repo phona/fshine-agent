@@ -279,9 +279,14 @@ export class FakeWecomSdk implements SdkClientLike {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export class ManualClock implements NudgeClock {
-  private current = Date.UTC(2026, 10, 18, 9, 0, 0);
+  private current: number;
   private nextId = 1;
   private readonly timers = new Map<number, { at: number; run: () => void | Promise<void> }>();
+
+  /** startAtMs 缺省 = 2026-11-18 09:00Z（既有用例基线，逐字节不变）；传入即把时钟定在该时刻。 */
+  constructor(startAtMs: number = Date.UTC(2026, 10, 18, 9, 0, 0)) {
+    this.current = startAtMs;
+  }
 
   now = (): number => this.current;
 
@@ -670,6 +675,13 @@ export interface WecomSimOptions {
    * 上下文（回复窗口过期）。缺省 undefined = 永不拒收（既有样本逐字节不变）。
    */
   readonly replyFailureFrom?: number;
+  /**
+   * 「今天」的注入缝（worker-manifest-delivery 切片）：交办正文的日期机械事实来源，
+   * 与产品装配的 today 注入同缝。缺省不注入 = 宿主按系统当天渲染。
+   */
+  readonly today?: () => string;
+  /** 手动时钟起点（毫秒）。缺省 = 既有基线 2026-11-18 09:00Z；「时钟定在某天」的用例传入。 */
+  readonly clockStartAtMs?: number;
   /** 临时目录前缀（定位用）。 */
   readonly label?: string;
 }
@@ -690,6 +702,11 @@ export interface WecomSimFixture {
   readonly dbPath: string;
   /** 单聊会话（conversationId；群聊另行传入）。 */
   readonly conversationId: string;
+  /**
+   * Worker 每回合收到的工具定义快照（按 run 顺序；观测透传）。用例据此断言
+   * 「Worker 拿到的工具定义」（如 op_* 参数说明逐字透传）。
+   */
+  workerToolSurfaces(): readonly unknown[];
   /** 发一条文字入站帧（异步派发；返回 messageId 供 doneOf 精确取该回合终态）。 */
   sendText(text: string, options?: FrameOptions): string;
   /** 发一条纯附件入站帧（文件字节走假 SDK 预置表）。 */
@@ -763,9 +780,15 @@ export async function startWecomSim(options: WecomSimOptions = {}): Promise<Weco
   const sdk = new FakeWecomSdk();
   // L1 通道语义（要求 C）：回复窗口过期模式按样本注入（缺省 undefined = 永不拒收）。
   if (options.replyFailureFrom !== undefined) sdk.replyFailureFrom = options.replyFailureFrom;
-  const clock = new ManualClock();
+  const clock = new ManualClock(options.clockStartAtMs);
   const logs: Array<Record<string, unknown>> = [];
   const book = new SimScriptBook();
+  /**
+   * Worker 工具面记录（worker-manifest-delivery 切片）：Worker 驱动每次 run 收到的工具
+   * 定义快照（TurnDriverInput.tools 原样引用）。用例据此断言「Worker 拿到的工具定义」，
+   * 不经任何重推导。
+   */
+  const workerToolSurfaces: Array<unknown> = [];
   let messageSeq = 0;
   let frameSeq = 0;
   // 对话形态（要求 D）的三个事实源：发帧记录（inbound）、推送归属槽位（与
@@ -800,7 +823,7 @@ export async function startWecomSim(options: WecomSimOptions = {}): Promise<Weco
       'wecom:group:group-w': { enabled: true, role: options.groupRole ?? 'viewer' },
     },
     contextProfiles: {
-      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
@@ -835,7 +858,17 @@ export async function startWecomSim(options: WecomSimOptions = {}): Promise<Weco
       modelRuntime: scripted.runtime,
       ...(driver === 'main' ? { reuseConversation: true } : {}),
     });
-    return driver === 'worker' ? withInternalExecTool(base) : base;
+    if (driver !== 'worker') return base;
+    // Worker：夹具内部 exec 工具（既有缝），外面再包一层记录——记的是本回合驱动收到的
+    // 最终工具定义（观测透传，不改语义）。
+    const withExec = withInternalExecTool(base);
+    return {
+      ...withExec,
+      run: (input) => {
+        workerToolSurfaces.push(input.tools);
+        return withExec.run(input);
+      },
+    };
   };
 
   // 会话投递端口（fileDelivery）：只在显式声明 async 的样本注入——有推送面就一律 async。
@@ -857,6 +890,7 @@ export async function startWecomSim(options: WecomSimOptions = {}): Promise<Weco
     // （与原 inline 装配逐字节同形：既有 A/B/C/D/F 组样本的语义不变）。
     ...(options.taskDispatch === 'async' ? { fileDelivery: fileDeliveryPort } : {}),
     attachmentNudgeClock: clock,
+    ...(options.today === undefined ? {} : { today: options.today }),
     logger: (line) => {
       logs.push(line);
       // 宿主 sent 记账行 → 最近一条未归属主动推送补归属（对话形态 ② 的前提；共享补填器）。
@@ -964,6 +998,7 @@ export async function startWecomSim(options: WecomSimOptions = {}): Promise<Weco
     execStateDir,
     dbPath,
     conversationId,
+    workerToolSurfaces: () => [...workerToolSurfaces],
     sendText(text, frameOptions = {}) {
       frameSeq += 1;
       const messageId = nextMessageId();

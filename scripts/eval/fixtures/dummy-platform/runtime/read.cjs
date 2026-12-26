@@ -216,6 +216,20 @@ function executeDeclaredRead(input) {
       values['where.reason'] = 'collection declares no dimension; --where is not supported for it';
       return buildResponse(read, 'invalid_where', values, catalog);
     }
+    // Declared period-shape check (`window.pattern`; the window key means a period here):
+    // a value that cannot be a period/window code is a deterministic argument-shape
+    // refusal (WINDOW_INVALID, retryable like the missing-arg family) — the caller fixes
+    // the form and retries. Dimension collections alias --window onto dimension values
+    // and never reach this check.
+    if (window !== null && read.window.pattern !== undefined) {
+      const pattern = new RegExp(read.window.pattern);
+      if (typeof window !== 'string' || pattern.test(window) !== true) {
+        const matchedKey = (read.window.keys ?? []).find((key) => isPresent(flags[key]));
+        values['arg.name'] = matchedKey ?? (read.window.keys ?? [])[0] ?? '--window';
+        values['arg.value'] = String(window);
+        return { exitCode: 1, envelope: { status: 'failed', data: null, error: renderError(catalog, read.invalidPattern, values) } };
+      }
+    }
     if (window !== null && !collection.windows.includes(window)) {
       return buildResponse(read, 'window_no_data', values, catalog);
     }

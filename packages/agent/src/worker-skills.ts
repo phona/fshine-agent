@@ -1,10 +1,11 @@
 /**
- * 技能装载：Worker 域正文 + Main 域 catalog（Skill 优先：领域程序性知识放技能，不进宿主提示词补丁）。
+ * 技能装载：只剩 Main 域 catalog（Skill 优先：领域程序性知识放技能，不进宿主提示词补丁）。
  *
- * · Worker：ask / server 从 profile 声明的 skillRoots 读取 SKILL.md 正文（相对 profile.root
- *   解析），交给回合运行时嵌入委派提示；
  * · Main：固定从 `<repo>/.agents/skills` 发现，提示只接 name+description 清单，正文经 read_skill
  *   按需读取（无 inline 投递、无模式开关、无配置键）。
+ * · Worker：域技能加载链已删（worker-manifest-delivery 切片）——Worker 的业务知识由执行层
+ *   经 `operation list` 的 label/desc 自述透传进 op_* 工具面；配置键 skillRoots 与交办文本
+ *   的「## 域技能：」注入一并删除，不再有第二套 Worker 技能事实源。
  * 读取失败向上抛（技能面坏了不静默降级成"没有技能"）。
  */
 import path from 'node:path';
@@ -15,19 +16,6 @@ import {
   type SkillRegistry,
   type SkillSummary,
 } from './skills';
-import type { WorkerSkill } from './execution-runtime';
-
-export async function loadWorkerSkills(root: string, skillRoots: readonly string[]): Promise<WorkerSkill[]> {
-  const loaded: WorkerSkill[] = [];
-  for (const relative of skillRoots) {
-    const registry = createSkillRegistry({ rootDir: path.join(root, relative) });
-    for (const metadata of await registry.discover()) {
-      const skill = await registry.read(metadata.name);
-      loaded.push({ name: skill.name, content: skill.content });
-    }
-  }
-  return loaded;
-}
 
 /**
  * Main 技能目录相对仓库根的固定位置——**唯一机制**：Main 技能只从 `<repo>/.agents/skills`
@@ -71,7 +59,7 @@ function compareSkillNames(a: SkillSummary, b: SkillSummary): number {
  *   · catalog 非空才给出 `read_skill` 登记表——空索引时 Main 工具面不加任何工具；
  *   · 重名由 `FileSkillRegistry.discover` 既有校验 fail-closed；
  *   · 读取只允许 `<mainSkillsDir>` 内（`skills.ts` 的 realpath 包含校验 + 名称禁 `/`）；
- *   · 读取失败向上抛（技能面坏了不静默降级，与 loadWorkerSkills 同纪律）。
+ *   · 读取失败向上抛（技能面坏了不静默降级）。
  *
  * `mainSkillsDir` 只允许由装配参数给出（生产缺省见 `defaultMainSkillsDir`），不读配置键。
  */

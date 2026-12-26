@@ -13,9 +13,9 @@ export const READ_SKILL_TOOL = 'read_skill';
 /**
  * Main-side skill root, relative to the process working directory.
  *
- * This is the collaboration-skill surface.  The runtime worker surface
- * `.agents/skills-serve` is a different fact source (execution-layer skills) and
- * must never be merged into this discovery root.
+ * 这是 Main 的唯一技能事实源（固定目录，无配置键）。旧的 Worker 运行态技能面
+ * `.agents/skills-serve`（执行层技能加载链）已随 worker-manifest-delivery 切片删除，
+ * 不再存在第二条事实源；Main 的发现根不与任何其他目录合并（守卫 skills.test.ts）。
  */
 const DEFAULT_SKILL_ROOT_RELATIVE = '.agents/skills';
 

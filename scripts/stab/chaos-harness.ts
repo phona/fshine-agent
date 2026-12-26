@@ -324,7 +324,7 @@ function serverConfig(scenario: ChaosScenario): AppConfig {
       'wecom:user-a': { enabled: true },
     },
     contextProfiles: {
-      dummy: { root: STAB_PROFILE.root, gateway: STAB_PROFILE.gateway, skillRoots: [...STAB_PROFILE.skillRoots] },
+      dummy: { root: STAB_PROFILE.root, gateway: STAB_PROFILE.gateway },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

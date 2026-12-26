@@ -17,7 +17,7 @@ const DETERMINISTIC_CODES = new Set([
  * 让模型按执行层给出的正确形态再试一次（2026-11-18 live 实测：模型把 --records 写成
  * `name=value` 被拒后，默认不可重试会直接锁死，用户得再开口才能纠正）。
  */
-const RETRYABLE_ARG_CODES = new Set(['INVALID_RECORDS', 'QUERY_REQUIRED', 'CALL_REFUSE']);
+const RETRYABLE_ARG_CODES = new Set(['INVALID_RECORDS', 'QUERY_REQUIRED', 'CALL_REFUSE', 'WINDOW_INVALID']);
 
 function makeError(catalog, code, message) {
   if (typeof code !== 'string' || code === '') throw new Error('error code must be a non-empty string');

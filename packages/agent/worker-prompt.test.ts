@@ -157,6 +157,56 @@ describe('上下文工程规则守卫（2026-11-25，D 轴 DS-1 + E15）', () =>
     expect(text).toContain('是否必填不影响');
   });
 
+  /**
+   * 相对期间换算句（2026-12-25，D01 第五轮；只在宿主注入了今天的日期时才接）。
+   *
+   * 拦的失败形态（trial-8 的 Worker 思考原文，.runtime/eval-d01-15-r4/runs/D01/trial-8/
+   * transcript.worker.jsonl）：
+   *   「The instruction says pass original value from the request ("上个月")? …
+   *    the original value is "上个月". … Conflicting」
+   *   「The design likely wants us to pass the raw value 上个月 and get rejected,
+   *    then use the returned available windows.」
+   * 上面①的「按交办里的原值一并传入」与「今天的日期：…」行打架：Worker 把「上个月」
+   * 原样填进 --window，被 WINDOW_INVALID 拒后多调一轮才改对（D01 十五轮三次判负同因）。
+   * 为什么①/②判不了：这是宿主模板文本的防漂移守卫（字节锚），不是判模型输出的语义；
+   * 规则句被删/被改写掉关键短语 → 本用例红。
+   * 负例绊线：没注入 today 时不得出现该句（「上面的日期」逐字节不出现），防止句子
+   * 无条件常驻、把没有日期可依的交办也带上悬空的「上面的日期」。
+   */
+  it('①相对期间换算句：注入 today 才含「先用上面的日期换算」，未注入 today 不含「上面的日期」（trial-8 两句话打架）', () => {
+    const manifest: CapabilityManifest = {
+      contractVersion: 1,
+      operations: [
+        {
+          name: 'dummy.query',
+          access: 'read',
+          args: [
+            { name: '--collection', required: true, type: 'name' },
+            { name: '--window', required: false, type: 'code' },
+          ],
+        },
+      ],
+    };
+    const withToday = renderWorkerDelegation({
+      task: '查 beta 集合上个月的记录',
+      manifest,
+      today: '2026-12-25',
+    });
+    expect(withToday).toContain('先用上面的日期换算');
+    expect(withToday).toContain('今天的日期：2026-12-25');
+    const withoutToday = renderWorkerDelegation({ task: '查 beta 集合上个月的记录', manifest });
+    expect(withoutToday).not.toContain('上面的日期');
+    expect(withoutToday).not.toContain('今天的日期：');
+    // 空串 today 与缺省同判：没有非空 today 就没有「今天的日期」行，换算句也不接。
+    const emptyToday = renderWorkerDelegation({
+      task: '查 beta 集合上个月的记录',
+      manifest,
+      today: '',
+    });
+    expect(emptyToday).not.toContain('上面的日期');
+    expect(emptyToday).not.toContain('今天的日期：');
+  });
+
   it('③ MAIN_PROTOCOL_NOTE 含聚合数来源强制句式（没有来源说明就不给出数字）', () => {
     expect(MAIN_PROTOCOL_NOTE).toContain('必须紧跟一句来源说明');
     expect(MAIN_PROTOCOL_NOTE).toContain('没有来源说明，就不要给出这个数字');

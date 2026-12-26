@@ -429,7 +429,7 @@ class SilentDelivery implements FileDeliveryPort {
 function serverConfig(): AppConfig {
   return {
     principals: { 'wecom:owner': { enabled: true, role: 'operator' } },
-    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] } },
+    contextProfiles: { dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' } },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,
   };

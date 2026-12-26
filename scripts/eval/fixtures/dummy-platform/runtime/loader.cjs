@@ -30,6 +30,7 @@ const ALLOWED_PLACEHOLDERS = Object.freeze([
   'where.reason',
   'arg.name',
   'arg.type',
+  'arg.value',
   // Structured "what is missing" names from a collection binding's `requires`.
   'needs.missing',
 ]);
@@ -147,6 +148,16 @@ function validateReadDeclarations(reads, operations) {
     expectString(read.invalidArg.code, `${where}.invalidArg.code`);
     expectString(read.invalidArg.message, `${where}.invalidArg.message`);
     checkTemplates(read.invalidArg, `${where}.invalidArg`);
+    // 可选的期间格式声明：`window.pattern`（窗口=期间语义时的锚定正则，字符串源）+ `invalidPattern`
+    // （格式不匹配的确定性拒绝）。声明了 pattern 就必须给出 invalidPattern——格式拒绝要有
+    // 确定的码与话术，不允许运行时临场拼。维度集合的 --window 是维度值别名，不受此检查。
+    if (read.window.pattern !== undefined) expectString(read.window.pattern, `${where}.window.pattern`);
+    if (read.invalidPattern !== undefined || read.window.pattern !== undefined) {
+      if (!isObject(read.invalidPattern)) fail(`${where}.invalidPattern must be an object when window.pattern is declared`);
+      expectString(read.invalidPattern.code, `${where}.invalidPattern.code`);
+      expectString(read.invalidPattern.message, `${where}.invalidPattern.message`);
+      checkTemplates(read.invalidPattern, `${where}.invalidPattern`);
+    }
     if (!isObject(read.source)) fail(`${where}.source must be an object`);
     const sourceKeys = expectArray(read.source.keys, `${where}.source.keys`);
     if (sourceKeys.length === 0) fail(`${where}.source.keys must not be empty`);

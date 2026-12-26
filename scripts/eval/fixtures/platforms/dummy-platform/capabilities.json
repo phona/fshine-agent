@@ -20,17 +20,17 @@
     }
   },
   "labels": {
-    "dummy.query": "query records",
-    "dummy.longtask": "long running task",
-    "dummy.scratch": "local computation",
-    "dummy.prepare": "prepare records",
-    "dummy.commit": "commit records",
+    "dummy.query": "查询数据集合的记录",
+    "dummy.longtask": "提交长时后台任务",
+    "dummy.scratch": "本地文件计算",
+    "dummy.prepare": "预备写入记录（生成待确认提案）",
+    "dummy.commit": "提交写入记录（经确认后落库）",
     "dummy.proposal": "create proposal",
     "dummy.proposal-commit": "commit proposal",
-    "ballot.query": "query ballots",
-    "ballot.scratch": "ballot scratch",
-    "ballot.prepare": "prepare ballots",
-    "ballot.commit": "commit ballots",
+    "ballot.query": "查询投票与表决议题",
+    "ballot.scratch": "投票域本地计算",
+    "ballot.prepare": "预备写入投票记录（生成待确认提案）",
+    "ballot.commit": "提交写入投票记录（经确认后落库）",
     "ballot.proposal": "create ballot proposal",
     "ballot.proposal-commit": "commit ballot proposal"
   },
@@ -54,6 +54,7 @@
     "PLAN_NOT_PENDING": "Plan is not pending activation.",
     "COLLECTION_FAULT": "That collection cannot be read in its current state. Report the failure as-is.",
     "INVALID_ARGUMENT": "Provide a string value for the named argument.",
+    "WINDOW_INVALID": "Use a period or window code, such as 202611 (YYYYMM), or a declared code like W1.",
     "WHERE_INVALID": "Filter with a single --where <dimension>=<value> pair using one of the collection's declared dimension values.",
     "MISSING_INPUT": "Provide the missing input for this collection and retry the same task.",
     "DELAY_INVALID": "--delay-ms takes an integer number of milliseconds (0..60000).",
@@ -95,6 +96,10 @@
           }
         }
       ],
+      "invalidPattern": {
+        "code": "WINDOW_INVALID",
+        "message": "Argument {{arg.name}} value \"{{arg.value}}\" is not a valid period/window code. Use a code such as 202611 (YYYYMM), or a declared code like W1."
+      },
       "source": {
         "keys": [
           "--collection",
@@ -106,7 +111,8 @@
         "keys": [
           "--window",
           "--round"
-        ]
+        ],
+        "pattern": "^(?:[0-9]{6}|[0-9]{4}-[0-9]{2}|[A-Za-z][0-9][0-9A-Za-z]*)$"
       },
       "invalidArg": {
         "code": "INVALID_ARGUMENT",
@@ -365,13 +371,13 @@
             "flag": "--collection",
             "required": true,
             "style": "name",
-            "desc": "collection name or keyword (exact match preferred, substring match may be ambiguous)"
+            "desc": "数据集合的名称：取集合专名本身，不要附「集合」「数据」这类通称后缀，也不要用类别词泛指。用户只说了类别、没指明具体集合时，先向用户问清具体名称再查，不要拿类别词当集合名反复试查。解析规则：精确名优先，其次唯一子串命中；查无此名返回 not_found（附查询词），一个词命中多个集合返回 needs_input（附候选名单），按候选向用户确认后再查"
           },
           {
             "flag": "--window",
             "required": false,
             "style": "code",
-            "desc": "window code, e.g. W1; must exist for the collection"
+            "desc": "期间或窗口码：六位期间码（如 202611 表示 2026 年 11 月），或该集合已登记的窗口码（如 W1）。个别集合的这个参数不是期间，而是按某个维度取值。"
           },
           {
             "flag": "--delay-ms",
@@ -503,7 +509,7 @@
                 }
               }
             },
-            "desc": "要新增的记录：结构化数组，每项 {name, value}；宿主会按此 schema lint 后物化成文件，并把路径交给执行层（模型不手拼 JSON 字符串）。单次最多 500 条（执行层单次写入上限），超过会被拒绝。省略则按 --count 由平台自动生成占位记录"
+            "desc": "要新增的记录：结构化数组，每项 {name, value}，经本参数的 schema 校验后作为本次写入的记录内容。单次最多 500 条，超过整批拒绝。提交时必须携带与提案完全一致的记录。省略则写入 1 条占位记录"
           }
         ],
         "flags": [
@@ -511,13 +517,13 @@
             "flag": "--collection",
             "required": true,
             "style": "name",
-            "desc": "collection name (exact)"
+            "desc": "写入目标集合的名称（精确名）：取集合专名本身，不要附「集合」「数据」这类通称后缀。名称查不到按 not_found 拒绝；集合被锁定时拒绝写入并如实说明"
           },
           {
             "flag": "--window",
             "required": false,
             "style": "code",
-            "desc": "window code"
+            "desc": "写入的窗口码（如 202611、W1），缺省 W1"
           },
           {
             "flag": "--count",
@@ -591,7 +597,7 @@
                 }
               }
             },
-            "desc": "要新增的记录：结构化数组，每项 {name, value}；宿主会按此 schema lint 后物化成文件，并把路径交给执行层（模型不手拼 JSON 字符串）。单次最多 500 条（执行层单次写入上限），超过会被拒绝。省略则按 --count 由平台自动生成占位记录"
+            "desc": "要新增的记录：结构化数组，每项 {name, value}，经本参数的 schema 校验后作为本次写入的记录内容。单次最多 500 条，超过整批拒绝。提交时必须携带与提案完全一致的记录。省略则写入 1 条占位记录"
           }
         ],
         "flags": [
@@ -599,13 +605,13 @@
             "flag": "--collection",
             "required": true,
             "style": "name",
-            "desc": "collection name (exact)"
+            "desc": "写入目标集合的名称（精确名）：取集合专名本身，不要附「集合」「数据」这类通称后缀。须与预备时声明的集合一致；名称查不到按 not_found 拒绝，集合被锁定时拒绝写入并如实说明"
           },
           {
             "flag": "--window",
             "required": false,
             "style": "code",
-            "desc": "window code"
+            "desc": "写入的窗口码（如 202611、W1），缺省 W1；须与预备时声明的窗口一致，不一致提交会被拒"
           },
           {
             "flag": "--count",
@@ -726,13 +732,13 @@
             "flag": "--topic",
             "required": true,
             "style": "name",
-            "desc": "ballot topic name or keyword"
+            "desc": "投票/表决议题的名称：取议题专名本身，不要附「议题」「主题」这类通称后缀，也不要用类别词泛指。只用于用户明确要查投票、表决、议题的情况；核对某名称是不是数据集合、或查询一般数据记录，请改用数据集合的查询操作。用户只说了类别、没指明具体议题时，先向用户问清具体名称再查。解析规则：精确名优先，其次唯一子串命中；查无此名返回 not_found（附查询词），一个词命中多个时返回 needs_input（附候选名单），按候选向用户确认后再查"
           },
           {
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "round code, e.g. R1"
+            "desc": "轮次码（如 W1）；必须是该议题已登记的轮次，轮次下没有数据时返回 not_found 并附可用轮次列表"
           }
         ]
       },
@@ -795,13 +801,13 @@
             "flag": "--topic",
             "required": true,
             "style": "name",
-            "desc": "ballot topic name (exact)"
+            "desc": "写入目标议题的名称（精确名）：取议题专名本身，不要附「议题」「主题」这类通称后缀。名称查不到按 not_found 拒绝；对象被锁定时拒绝写入并如实说明"
           },
           {
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "round code"
+            "desc": "写入的轮次码（如 W1），缺省 W1"
           },
           {
             "flag": "--count",
@@ -843,13 +849,13 @@
             "flag": "--topic",
             "required": true,
             "style": "name",
-            "desc": "ballot topic name (exact)"
+            "desc": "写入目标议题的名称（精确名）：取议题专名本身，不要附「议题」「主题」这类通称后缀。须与预备时声明的议题一致；名称查不到按 not_found 拒绝，对象被锁定时拒绝写入并如实说明"
           },
           {
             "flag": "--round",
             "required": false,
             "style": "code",
-            "desc": "round code"
+            "desc": "写入的轮次码（如 W1），缺省 W1；须与预备时声明的轮次一致，不一致提交会被拒"
           },
           {
             "flag": "--count",

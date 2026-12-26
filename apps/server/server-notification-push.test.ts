@@ -41,7 +41,7 @@ function testConfig(overrides: { taskRunWaitMs?: number } = {}): AppConfig {
   return {
     principals: { 'wecom:user-a': { enabled: true } },
     contextProfiles: {
-      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] },
+      dummy: { root: FIXTURE_ROOT, gateway: 'bin/dummy' },
     },
     channel: { port: 3000, publicUrl: '', callbackPath: '/wecom/callback' },
     sessionTtlMs: 86_400_000,

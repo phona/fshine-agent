@@ -38,7 +38,6 @@ describe('materializeEvalConfig', () => {
       '  fixture:',
       '    root: scripts/eval/fixtures/dummy-platform',
       '    gateway: bin/dummy',
-      '    skillRoots: ["./skills-serve"]',
       '',
     ].join('\n'));
     return p;
@@ -73,7 +72,6 @@ describe('materializeEvalConfig', () => {
         '  fixture:',
         '    root: /abs/some-platform',
         '    gateway: bin/dummy',
-        '    skillRoots: ["./skills-serve"]',
         '',
       ].join('\n'));
       const out = path.join(tmp, 'out.yaml');

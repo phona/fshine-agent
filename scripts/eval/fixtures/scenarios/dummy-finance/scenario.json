@@ -18,6 +18,7 @@
       "dataset": "datasets/beta.json",
       "locked": false,
       "records": {
+        "202611": 3,
         "W1": 3
       }
     },

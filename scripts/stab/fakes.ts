@@ -32,7 +32,7 @@ import { assembleSessionCore, attachNotificationOutbox } from '../ask-runtime';
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const FIXTURE_ROOT = path.join(REPO_ROOT, 'scripts', 'eval', 'fixtures', 'dummy-platform');
 
-export const STAB_PROFILE = { root: FIXTURE_ROOT, gateway: 'bin/dummy', skillRoots: ['.agents/skills-serve'] };
+export const STAB_PROFILE = { root: FIXTURE_ROOT, gateway: 'bin/dummy' };
 export const STAB_MANIFEST: CapabilityManifest = {
   contractVersion: 1,
   operations: [{ name: 'dummy.query', label: 'query', args: [] }],
@@ -251,7 +251,6 @@ export async function assembleStabSession(options: AssembleStabOptions): Promise
     setAuditPath: true,
     emptyOperationsMessage: '（stab 假件）执行层没有声明任何只读 operation',
     mainSystemPrompt: '（stab 假件）Main 系统提示',
-    workerSkills: [],
     createDrivers: () => ({ mainDriver: options.mainDriver, workerDriver: options.workerDriver }),
     createExecutionFace: async () => ({ client: new FaceClient(), allowedOperations: ['dummy.query'], readOnlyOperations: ['dummy.query'] }),
     // B 切片：稳定性套件钉在异步受理语义（受理/背压/排空的机械读数）；短等待窗口的

@@ -43,6 +43,12 @@
 （全局范围钉子：`protocol` 为 `proposal.commit` 与未声明两例都报 must）、`:362-365`（子句一
 限定钉子）。
 
+**未实现（2026-12-26 登记）**：自 worker-manifest-delivery 切片起，Worker 的填参知识完全依赖
+执行层自述的 label 与参数说明 `desc`（有 `desc` 时它覆盖 payload schema 自带的 `description`，
+见 `docs/architecture/contract.md` §5）。本档 D1–D7 **没有**「label 与 `desc` 是否为空、是否
+完整」的检查项——执行层漏写不会在这里被发现；要不要新增检查项待 owner 定
+（`docs/decisions/index.md`「清单送全」行）。
+
 ## 3. 调用面检查 B1–B4
 
 对象 = 对 `access=read` 操作的真实调用。声明面（D 组）过关只证明「说清楚了」；调用面（B 组）
